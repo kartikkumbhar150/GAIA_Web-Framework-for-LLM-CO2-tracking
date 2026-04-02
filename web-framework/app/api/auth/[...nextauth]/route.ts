@@ -1,7 +1,8 @@
 import NextAuth, { NextAuthOptions } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
 import GitHubProvider from "next-auth/providers/github";
-import { db } from "@/lib/db";
+import connectDB from "@/lib/mongoose";
+import { User } from "@/lib/models/User";
 
 export const authOptions: NextAuthOptions = {
   providers: [
@@ -21,22 +22,15 @@ export const authOptions: NextAuthOptions = {
     async signIn({ user, account }) {
       if (!user.email) return false;
 
-      const existing = await db.query(
-        "SELECT id FROM users WHERE email = $1",
-        [user.email]
-      );
+      await connectDB();
+      const existing = await User.findOne({ email: user.email });
 
-      if (!existing.rows.length) {
-        await db.query(
-          `INSERT INTO users (name, email, password_hash, provider, provider_id)
-           VALUES ($1, $2, '', $3, $4)`,
-          [
-            user.name,
-            user.email,
-            account?.provider,
-            account?.providerAccountId,
-          ]
-        );
+      if (!existing) {
+        await User.create({
+          name: user.name || "Unknown",
+          email: user.email,
+          google_id: account?.provider === 'google' ? account?.providerAccountId : undefined,
+        });
       }
 
       return true;

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import connectDB from "@/lib/mongoose";
+import { User } from "@/lib/models/User";
 import { verifyPassword } from "@/lib/password";
 import { signJWT } from "@/lib/jwt";
 
@@ -26,12 +27,8 @@ export async function POST(req: Request) {
     const { email, password } = await req.json();
     console.log("BODY:", { email, password });
 
-    const result = await db.query(
-      "SELECT * FROM users WHERE email = $1",
-      [email]
-    );
-
-    const user = result.rows[0];
+    await connectDB();
+    const user = await User.findOne({ email });
 
     if (!user) {
       return NextResponse.json(
@@ -40,7 +37,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const valid = await verifyPassword(password, user.password_hash);
+    const valid = await verifyPassword(password, user.password || '');
 
     if (!valid) {
       return NextResponse.json(
@@ -49,7 +46,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const token = await signJWT({ userId: user.id });
+    const token = await signJWT({ userId: user._id.toString() });
 
     return NextResponse.json(
       { success: true, token },

@@ -47,7 +47,7 @@ function renderAuthUI() {
           height: 64px;
           margin: 0 auto 16px;
           border-radius: 16px;
-          background: linear-gradient(135deg, #10a37f 0%, #0d8768 100%);
+          background: linear-gradient(135deg, #22c55e 0%, #059669 100%);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -81,7 +81,7 @@ function renderAuthUI() {
           padding: 10px;
           border: none;
           background: white;
-          color: #10a37f;
+          color: #22c55e;
           font-weight: 600;
           border-radius: 6px;
           cursor: pointer;
@@ -155,7 +155,7 @@ function renderAuthUI() {
         <button id="submit-btn" style="
           width: 100%;
           padding: 12px;
-          background: linear-gradient(135deg, #10a37f 0%, #0d8768 100%);
+          background: linear-gradient(135deg, #22c55e 0%, #059669 100%);
           color: white;
           border: none;
           border-radius: 8px;
@@ -170,13 +170,13 @@ function renderAuthUI() {
     <style>
       #email:focus, #password:focus {
         outline: none;
-        border-color: #10a37f;
-        box-shadow: 0 0 0 3px rgba(16, 163, 127, 0.1);
+        border-color: #22c55e;
+        box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.1);
       }
       
       #submit-btn:hover {
         transform: translateY(-1px);
-        box-shadow: 0 4px 12px rgba(16, 163, 127, 0.3);
+        box-shadow: 0 4px 12px rgba(34, 197, 94, 0.3);
       }
       
       #submit-btn:active {
@@ -195,7 +195,7 @@ function renderAuthUI() {
 
       .auth-tab.active {
         background: white;
-        color: #10a37f;
+        color: #22c55e;
       }
     </style>
   `;

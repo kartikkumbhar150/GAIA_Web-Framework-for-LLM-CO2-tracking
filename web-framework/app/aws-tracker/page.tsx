@@ -184,32 +184,32 @@ export default function AWSTrackerPage() {
   };
 
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden font-sans">
+    <div className="flex h-screen bg-green-50/30 overflow-hidden font-sans">
       {/* Sidebar - Matching Dashboard */}
-      <aside className="w-60 bg-white border-r border-gray-100 flex flex-col shrink-0">
-        <div className="p-5 border-b border-gray-100">
+      <aside className="w-60 bg-white border-r border-green-100 flex flex-col shrink-0">
+        <div className="p-5 border-b border-green-100">
           <div className="flex items-center gap-2">
-            <div className="size-9 bg-emerald-600 rounded-xl flex items-center justify-center">
+            <div className="size-9 bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl flex items-center justify-center shadow-md">
               <Leaf className="size-5 text-white" />
             </div>
-            <span className="text-xl font-bold text-gray-900 tracking-tight">GAIA</span>
+            <span className="text-xl font-bold text-gradient tracking-tight">GAIA</span>
           </div>
-          <p className="text-xs text-emerald-600 font-medium mt-1 ml-0.5">AI Carbon Intelligence</p>
+          <p className="text-xs text-green-600 font-medium mt-1 ml-0.5">AI Carbon Intelligence</p>
         </div>
 
         <nav className="flex-1 p-3 space-y-0.5">
           {[
             { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard", active: false },
-            { href: "#", icon: FileText, label: "Reports", active: false },
+            { href: "/projects", icon: Cloud, label: "Projects", active: false },
             { href: "/aws-tracker", icon: Cloud, label: "AWS Analyzer", active: true },
             { href: "/suggestions", icon: Sparkles, label: "AI Suggestions", active: false },
             { href: "#", icon: Settings, label: "Settings", active: false },
           ].map(({ href, icon: Icon, label, active }) => (
             <a key={label} href={href}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              className={`sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
                 active
-                  ? "bg-emerald-50 text-emerald-700"
-                  : "text-gray-500 hover:bg-gray-50 hover:text-gray-800"
+                  ? "sidebar-link-active bg-green-50 text-green-700"
+                  : "text-gray-500 hover:bg-green-50/50 hover:text-gray-800"
               }`}>
               <Icon className="size-4" />
               {label}

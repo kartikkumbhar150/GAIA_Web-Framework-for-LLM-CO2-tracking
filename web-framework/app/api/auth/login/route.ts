@@ -1,38 +1,41 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import connectDB from "@/lib/mongoose";
+import { User } from "@/lib/models/User";
 import { verifyPassword } from "@/lib/password";
 import { signJWT } from "@/lib/jwt";
 
 export async function POST(req: Request) {
-  const { email, password } = await req.json();
+  try {
+    const { email, password } = await req.json();
 
-  const result = await db.query(
-    "SELECT * FROM users WHERE email = $1",
-    [email]
-  );
+    await connectDB();
+    const user = await User.findOne({ email });
 
-  const user = result.rows[0];
+    if (!user) {
+      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+    }
 
-  if (!user) {
-    return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+    const valid = await verifyPassword(password, user.password || '');
+
+    if (!valid) {
+      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+    }
+
+    const token = await signJWT({ userId: user._id.toString() });
+
+    const res = NextResponse.json({ success: true, message: "Login successful" });
+    const isSecure = req.headers.get("x-forwarded-proto") === "https" || req.url.startsWith("https://");
+    res.cookies.set("token", token, {
+      httpOnly: true,
+      secure: isSecure,
+      sameSite: "lax",
+      maxAge: 60 * 60 * 24 * 7, // 7 days
+      path: "/",
+    });
+
+    return res;
+  } catch (err: any) {
+    console.error("Login Error:", err);
+    return NextResponse.json({ error: "Internal Server Error", message: err.message }, { status: 500 });
   }
-
-  const valid = await verifyPassword(password, user.password_hash);
-
-  if (!valid) {
-    return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
-  }
-
-  const token = await signJWT({ userId: user.id }); // Added await here
-
-  const res = NextResponse.json({ success: true });
-  res.cookies.set("token", token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 60 * 60 * 24 * 7, // 7 days
-    path: "/",
-  });
-
-  return res;
 }

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import connectDB from "@/lib/mongoose";
+import { User } from "@/lib/models/User";
 import { hashPassword } from "@/lib/password";
 import { signJWT } from "@/lib/jwt";
 
@@ -13,26 +14,36 @@ export async function POST(req: Request) {
 
     const password_hash = await hashPassword(password);
 
-    const result = await db.query(
-      `INSERT INTO users (name, email, password_hash)
-       VALUES ($1, $2, $3)
-       RETURNING id, email`,
-      [name, email, password_hash]
-    );
+    await connectDB();
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return NextResponse.json({ error: "User already exists" }, { status: 400 });
+    }
 
-    const token = await signJWT({ userId: result.rows[0].id }); // Added await here
+    const newUser = await User.create({
+      name,
+      email,
+      password: password_hash,
+    });
+
+    const token = await signJWT({ userId: newUser._id.toString() });
 
     const res = NextResponse.json({ success: true });
+    const isSecure = req.headers.get("x-forwarded-proto") === "https" || req.url.startsWith("https://");
     res.cookies.set("token", token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production", // Also fixed this - should match environment
+      secure: isSecure,
       sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 7, // Added maxAge for consistency
+      maxAge: 60 * 60 * 24 * 7,
       path: "/",
     });
 
     return res;
-  } catch (err) {
-    return NextResponse.json({ error: "User already exists" }, { status: 400 });
+  } catch (err: any) {
+    console.error("Signup Error:", err);
+    return NextResponse.json({ 
+      error: "Signup failed", 
+      message: err.message || "Unknown error" 
+    }, { status: 500 });
   }
 }

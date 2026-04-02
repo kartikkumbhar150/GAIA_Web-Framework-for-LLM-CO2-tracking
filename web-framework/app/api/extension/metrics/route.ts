@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import connectDB from "@/lib/mongoose";
+import { LLMPrompt } from "@/lib/models/LLMPrompt";
 import { verifyJWT } from "@/lib/jwt";
 
 // 🔐 CORS Headers (allow extension requests)
@@ -78,48 +79,29 @@ export async function POST(req: Request) {
 
     // Use input_tokens_after as the final input_tokens
     const finalInputTokens = input_tokens_after ?? input_tokens_before ?? 0;
+    const finalTotalTokens = finalInputTokens + output_tokens;
 
-    /* ---------------- INSERT INTO llmprompts TABLE ---------------- */
-    // Format: model name + site in llm field (e.g., "ChatGPT", "Claude")
-    await db.query(
-      `
-      INSERT INTO llmprompts (
-        user_id,
-        input_raw,
-        input_tokens,
-        output_tokens,
-        is_cached,
-        model,
-        llm,
-        energy_kwh,
-        co2_grams,
-        water_liters,
-        cloud_provider,
-        cloud_region,
-        grid_zone,
-        carbon_intensity_g_per_kwh
-      )
-      VALUES (
-        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
-      )
-      `,
-      [
-        payload.userId,                          // user_id (UUID)
-        input_raw ?? null,                       // input_raw (BIGINT or NULL)
-        finalInputTokens,                        // input_tokens (INTEGER)
-        output_tokens,                           // output_tokens (INTEGER)
-        is_cached,                               // is_cached (BOOLEAN)
-        model,                                   // model (VARCHAR) - e.g., "GPT-4", "Claude Sonnet"
-        site,                                    // llm (VARCHAR) - e.g., "ChatGPT", "Claude"
-        energy_kwh ?? null,                      // energy_kwh (NUMERIC)
-        co2_grams ?? null,                       // co2_grams (NUMERIC)
-        water_liters ?? null,                    // water_liters (NUMERIC)
-        cloud_provider ?? null,                  // cloud_provider (VARCHAR)
-        cloud_region ?? null,                    // cloud_region (VARCHAR)
-        grid_zone ?? null,                       // grid_zone (VARCHAR)
-        carbon_intensity_g_per_kwh ?? null       // carbon_intensity_g_per_kwh (INTEGER)
-      ]
-    );
+    /* ---------------- INSERT INTO MongoDB ---------------- */
+    await connectDB();
+    
+    await LLMPrompt.create({
+      user_id: payload.userId,
+      input_raw: input_raw ?? null,
+      input_tokens: finalInputTokens,
+      output_tokens: output_tokens,
+      total_tokens: finalTotalTokens,
+      is_cached: is_cached,
+      model_name: model,
+      llm: site,
+      energy_kwh: energy_kwh ?? 0,
+      co2_grams: co2_grams ?? 0,
+      water_liters: water_liters ?? 0,
+      cloud_provider: cloud_provider ?? null,
+      cloud_region: cloud_region ?? null,
+      grid_zone: grid_zone ?? null,
+      carbon_intensity_g_per_kwh: carbon_intensity_g_per_kwh ?? null,
+      co2_calculated: (co2_grams != null) // if metrics provided via extension, it's calculated
+    } as any);
 
     console.log(`✅ Metrics saved for user ${payload.userId}: ${site} - ${model}`);
     console.log(`📊 Tokens: input=${finalInputTokens}, output=${output_tokens}`);
@@ -133,7 +115,7 @@ export async function POST(req: Request) {
           model: model,
           input_tokens: finalInputTokens,
           output_tokens: output_tokens,
-          total_tokens: finalInputTokens + output_tokens
+          total_tokens: finalTotalTokens
         }
       },
       { status: 200, headers: corsHeaders }

@@ -1,13 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parse } from 'csv-parse/sync';
 import jwt from 'jsonwebtoken';
-import { Pool } from 'pg';
-
-// Initialize PostgreSQL connection pool
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
-});
+import connectDB from '@/lib/mongoose';
+import { AWSCarbonFootprint, AWSUploadHistory, AWSCarbonRecommendation } from '@/lib/models/AWSMetrics';
 
 interface JWTPayload {
   userId: string;
@@ -24,14 +19,6 @@ interface AWSCarbonRecord {
   location: string;
   usage_month: string;
   model_version?: string;
-}
-
-interface ProcessingResult {
-  success: boolean;
-  recordsProcessed: number;
-  recordsFailed: number;
-  errorMessage?: string;
-  uploadId?: string;
 }
 
 // Helper function to verify JWT and extract user ID
@@ -90,198 +77,157 @@ async function generateRecommendations(
   userId: string,
   carbonData: AWSCarbonRecord[]
 ): Promise<void> {
-  const client = await pool.connect();
-  try {
-    // Analyze data for recommendations
-    const serviceEmissions = new Map<string, number>();
-    const regionEmissions = new Map<string, number>();
-    let totalEmissions = 0;
+  const serviceEmissions = new Map<string, number>();
+  const regionEmissions = new Map<string, number>();
+  let totalEmissions = 0;
 
-    carbonData.forEach(record => {
-      const emissions = record.total_mbm_emissions_value;
-      totalEmissions += emissions;
+  carbonData.forEach(record => {
+    const emissions = record.total_mbm_emissions_value;
+    totalEmissions += emissions;
 
-      // Aggregate by service
-      const currentService = serviceEmissions.get(record.product_code) || 0;
-      serviceEmissions.set(record.product_code, currentService + emissions);
+    const currentService = serviceEmissions.get(record.product_code) || 0;
+    serviceEmissions.set(record.product_code, currentService + emissions);
 
-      // Aggregate by region
-      const currentRegion = regionEmissions.get(record.location) || 0;
-      regionEmissions.set(record.location, currentRegion + emissions);
-    });
+    const currentRegion = regionEmissions.get(record.location) || 0;
+    regionEmissions.set(record.location, currentRegion + emissions);
+  });
 
-    const recommendations: Array<{
-      category: string;
-      priority: string;
-      title: string;
-      description: string;
-      potential_co2_reduction: number;
-      action_items: any;
-      related_service?: string;
-      related_region?: string;
-    }> = [];
+  const recommendations: any[] = [];
 
-    // Service optimization recommendations
-    const sortedServices = Array.from(serviceEmissions.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 3);
+  const sortedServices = Array.from(serviceEmissions.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3);
 
-    sortedServices.forEach(([service, emissions]) => {
-      const percentage = (emissions / totalEmissions) * 100;
-      if (percentage > 20) {
-        recommendations.push({
-          category: 'service_optimization',
-          priority: 'high',
-          title: `Optimize ${service} Usage`,
-          description: `${service} accounts for ${percentage.toFixed(1)}% of your carbon footprint. Consider optimizing resource usage, implementing auto-scaling, or right-sizing instances.`,
-          potential_co2_reduction: emissions * 0.3, // Estimate 30% reduction potential
-          action_items: [
-            'Review instance types and sizes',
-            'Implement auto-scaling policies',
-            'Schedule non-critical workloads during off-peak hours',
-            'Consider reserved instances for predictable workloads'
-          ],
-          related_service: service
-        });
-      }
-    });
-
-    // Region-based recommendations
-    const sortedRegions = Array.from(regionEmissions.entries())
-      .sort((a, b) => b[1] - a[1]);
-
-    const highCarbonRegions = ['US East (N. Virginia)', 'Asia Pacific (Singapore)', 'Middle East (Bahrain)'];
-    const lowCarbonRegions = ['EU (Frankfurt)', 'Canada (Central)', 'US West (Oregon)'];
-
-    sortedRegions.forEach(([region, emissions]) => {
-      if (highCarbonRegions.some(hcr => region.includes(hcr))) {
-        const alternativeRegion = lowCarbonRegions[0];
-        recommendations.push({
-          category: 'region_migration',
-          priority: 'medium',
-          title: `Consider Migrating from ${region}`,
-          description: `${region} has a higher carbon intensity. Migrating to greener regions like ${alternativeRegion} could reduce emissions by up to 50%.`,
-          potential_co2_reduction: emissions * 0.5,
-          action_items: [
-            'Analyze workload latency requirements',
-            'Evaluate data residency regulations',
-            'Plan phased migration strategy',
-            'Test performance in alternative regions'
-          ],
-          related_region: region
-        });
-      }
-    });
-
-    // General best practices
-    if (totalEmissions > 10) {
+  sortedServices.forEach(([service, emissions]) => {
+    const percentage = (emissions / totalEmissions) * 100;
+    if (percentage > 20) {
       recommendations.push({
-        category: 'cost_saving',
-        priority: 'medium',
-        title: 'Implement AWS Compute Optimizer',
-        description: 'AWS Compute Optimizer provides recommendations for optimal AWS resource configurations, which can reduce both costs and carbon emissions.',
-        potential_co2_reduction: totalEmissions * 0.15,
-        action_items: [
-          'Enable AWS Compute Optimizer',
-          'Review EC2 instance recommendations',
-          'Implement Lambda memory optimization',
-          'Consider Graviton-based instances for better efficiency'
-        ]
-      });
-
-      recommendations.push({
-        category: 'resource_right_sizing',
+        user_id: userId,
+        category: 'service_optimization',
         priority: 'high',
-        title: 'Right-Size Storage Resources',
-        description: 'Optimize EBS volumes and S3 storage classes to reduce unnecessary storage and associated emissions.',
-        potential_co2_reduction: totalEmissions * 0.1,
+        title: `Optimize ${service} Usage`,
+        description: `${service} accounts for ${percentage.toFixed(1)}% of your carbon footprint. Consider optimizing resource usage, implementing auto-scaling, or right-sizing instances.`,
+        potential_co2_reduction: emissions * 0.3,
         action_items: [
-          'Identify and delete unused EBS volumes',
-          'Implement S3 Intelligent-Tiering',
-          'Set lifecycle policies for older data',
-          'Use S3 Glacier for archival data'
-        ]
+          'Review instance types and sizes',
+          'Implement auto-scaling policies',
+          'Schedule non-critical workloads during off-peak hours',
+          'Consider reserved instances for predictable workloads'
+        ],
+        related_service: service,
+        status: 'active'
       });
     }
+  });
 
-    // Insert recommendations into database
-    for (const rec of recommendations) {
-      await client.query(
-        `INSERT INTO aws_carbon_recommendations 
-        (user_id, category, priority, title, description, potential_co2_reduction, 
-         action_items, related_service, related_region, status)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-        ON CONFLICT DO NOTHING`,
-        [
-          userId,
-          rec.category,
-          rec.priority,
-          rec.title,
-          rec.description,
-          rec.potential_co2_reduction,
-          JSON.stringify(rec.action_items),
-          rec.related_service || null,
-          rec.related_region || null,
-          'active'
-        ]
-      );
+  const sortedRegions = Array.from(regionEmissions.entries())
+    .sort((a, b) => b[1] - a[1]);
+
+  const highCarbonRegions = ['US East (N. Virginia)', 'Asia Pacific (Singapore)', 'Middle East (Bahrain)'];
+  const lowCarbonRegions = ['EU (Frankfurt)', 'Canada (Central)', 'US West (Oregon)'];
+
+  sortedRegions.forEach(([region, emissions]) => {
+    if (highCarbonRegions.some(hcr => region.includes(hcr))) {
+      const alternativeRegion = lowCarbonRegions[0];
+      recommendations.push({
+        user_id: userId,
+        category: 'region_migration',
+        priority: 'medium',
+        title: `Consider Migrating from ${region}`,
+        description: `${region} has a higher carbon intensity. Migrating to greener regions like ${alternativeRegion} could reduce emissions by up to 50%.`,
+        potential_co2_reduction: emissions * 0.5,
+        action_items: [
+          'Analyze workload latency requirements',
+          'Evaluate data residency regulations',
+          'Plan phased migration strategy',
+          'Test performance in alternative regions'
+        ],
+        related_region: region,
+        status: 'active'
+      });
     }
-  } finally {
-    client.release();
+  });
+
+  if (totalEmissions > 10) {
+    recommendations.push({
+      user_id: userId,
+      category: 'cost_saving',
+      priority: 'medium',
+      title: 'Implement AWS Compute Optimizer',
+      description: 'AWS Compute Optimizer provides recommendations for optimal AWS resource configurations, which can reduce both costs and carbon emissions.',
+      potential_co2_reduction: totalEmissions * 0.15,
+      action_items: [
+        'Enable AWS Compute Optimizer',
+        'Review EC2 instance recommendations',
+        'Implement Lambda memory optimization',
+        'Consider Graviton-based instances for better efficiency'
+      ],
+      status: 'active'
+    });
+
+    recommendations.push({
+      user_id: userId,
+      category: 'resource_right_sizing',
+      priority: 'high',
+      title: 'Right-Size Storage Resources',
+      description: 'Optimize EBS volumes and S3 storage classes to reduce unnecessary storage and associated emissions.',
+      potential_co2_reduction: totalEmissions * 0.1,
+      action_items: [
+        'Identify and delete unused EBS volumes',
+        'Implement S3 Intelligent-Tiering',
+        'Set lifecycle policies for older data',
+        'Use S3 Glacier for archival data'
+      ],
+      status: 'active'
+    });
+  }
+
+  // Insert recommendations
+  for (const rec of recommendations) {
+    await AWSCarbonRecommendation.updateOne(
+      { user_id: userId, title: rec.title },
+      { $setOnInsert: rec },
+      { upsert: true }
+    );
   }
 }
 
 // POST: Upload and process CSV file
 export async function POST(request: NextRequest) {
-  const client = await pool.connect();
-  
   try {
-    // Verify user authentication
     const userId = getUserFromToken(request);
     if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized. Please log in.' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
     }
 
-    // Parse form data
     const formData = await request.formData();
     const file = formData.get('file') as File;
 
     if (!file) {
-      return NextResponse.json(
-        { error: 'No file provided' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'No file provided' }, { status: 400 });
     }
 
-    // Validate file type
     if (!file.name.endsWith('.csv')) {
-      return NextResponse.json(
-        { error: 'Invalid file type. Please upload a CSV file.' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'Invalid file type. Please upload a CSV file.' }, { status: 400 });
     }
 
-    // Read file content
     const fileContent = await file.text();
 
-    // Create upload history record
-    const uploadResult = await client.query(
-      `INSERT INTO aws_upload_history (user_id, file_name, file_size, status)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id`,
-      [userId, file.name, file.size, 'processing']
-    );
-    const uploadId = uploadResult.rows[0].id;
+    await connectDB();
+
+    const uploadRecord = await AWSUploadHistory.create({
+      user_id: userId,
+      file_name: file.name,
+      file_size: file.size,
+      status: 'processing'
+    });
+    const uploadId = uploadRecord._id;
 
     let recordsProcessed = 0;
     let recordsFailed = 0;
     const errors: string[] = [];
 
     try {
-      // Parse CSV
       const records = parse(fileContent, {
         columns: true,
         skip_empty_lines: true,
@@ -292,16 +238,10 @@ export async function POST(request: NextRequest) {
         throw new Error('CSV file is empty or contains only headers');
       }
 
-      // Start transaction
-      await client.query('BEGIN');
-
       const validRecords: AWSCarbonRecord[] = [];
-      const uniqueMonths = new Set<string>();
 
-      // Process each record
       for (const record of records) {
         const validation = validateRecord(record);
-        
         if (!validation.valid) {
           recordsFailed++;
           errors.push(`Row ${recordsProcessed + recordsFailed}: ${validation.errors.join(', ')}`);
@@ -316,32 +256,26 @@ export async function POST(request: NextRequest) {
         }
 
         try {
-          // Insert carbon footprint data
-          await client.query(
-            `INSERT INTO aws_carbon_footprint 
-            (user_id, usage_account_id, total_mbm_emissions_value, total_mbm_emissions_unit,
-             total_lbm_emissions_value, total_lbm_emissions_unit, product_code, location,
-             usage_month, model_version, file_name)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-            ON CONFLICT (user_id, usage_account_id, product_code, location, usage_month)
-            DO UPDATE SET
-              total_mbm_emissions_value = EXCLUDED.total_mbm_emissions_value,
-              total_lbm_emissions_value = EXCLUDED.total_lbm_emissions_value,
-              model_version = EXCLUDED.model_version,
-              updated_at = NOW()`,
-            [
-              userId,
-              record.usage_account_id,
-              parseFloat(record.total_mbm_emissions_value),
-              record.total_mbm_emissions_unit || 'mtCO2e',
-              parseFloat(record.total_lbm_emissions_value),
-              record.total_lbm_emissions_unit || 'mtCO2e',
-              record.product_code,
-              record.location,
-              usageDate,
-              record.model_version || null,
-              file.name
-            ]
+          await AWSCarbonFootprint.updateOne(
+            {
+              user_id: userId,
+              usage_account_id: record.usage_account_id,
+              product_code: record.product_code,
+              location: record.location,
+              usage_month: usageDate
+            },
+            {
+              $set: {
+                total_mbm_emissions_value: parseFloat(record.total_mbm_emissions_value),
+                total_mbm_emissions_unit: record.total_mbm_emissions_unit || 'mtCO2e',
+                total_lbm_emissions_value: parseFloat(record.total_lbm_emissions_value),
+                total_lbm_emissions_unit: record.total_lbm_emissions_unit || 'mtCO2e',
+                model_version: record.model_version || null,
+                file_name: file.name,
+                updated_at: new Date()
+              }
+            },
+            { upsert: true }
           );
 
           validRecords.push({
@@ -355,45 +289,24 @@ export async function POST(request: NextRequest) {
             usage_month: record.usage_month,
             model_version: record.model_version
           });
-
-          uniqueMonths.add(usageDate.toISOString().substring(0, 10));
           recordsProcessed++;
+
         } catch (dbError: any) {
-          recordsFailed++;
-          errors.push(`Row ${recordsProcessed + recordsFailed}: Database error - ${dbError.message}`);
+           recordsFailed++;
+           errors.push(`Row ${recordsProcessed + recordsFailed}: DB error - ${dbError.message}`);
         }
       }
 
-      // Calculate aggregated metrics for each unique month
-      for (const month of uniqueMonths) {
-        await client.query(
-          'SELECT calculate_aws_carbon_metrics($1, $2)',
-          [userId, month]
-        );
-      }
-
-      // Generate recommendations
       if (validRecords.length > 0) {
         await generateRecommendations(userId, validRecords);
       }
 
-      // Update upload history
-      await client.query(
-        `UPDATE aws_upload_history 
-         SET status = $1, records_processed = $2, records_failed = $3,
-             error_message = $4, processing_completed_at = NOW()
-         WHERE id = $5`,
-        [
-          recordsFailed > 0 ? 'completed_with_errors' : 'completed',
-          recordsProcessed,
-          recordsFailed,
-          errors.length > 0 ? errors.slice(0, 10).join('; ') : null,
-          uploadId
-        ]
-      );
-
-      // Commit transaction
-      await client.query('COMMIT');
+      uploadRecord.status = recordsFailed > 0 ? 'completed_with_errors' : 'completed';
+      uploadRecord.records_processed = recordsProcessed;
+      uploadRecord.records_failed = recordsFailed;
+      uploadRecord.error_message = errors.length > 0 ? errors.slice(0, 10).join('; ') : undefined;
+      uploadRecord.processing_completed_at = new Date();
+      await uploadRecord.save();
 
       return NextResponse.json({
         success: true,
@@ -401,225 +314,172 @@ export async function POST(request: NextRequest) {
         data: {
           recordsProcessed,
           recordsFailed,
-          uploadId,
-          errors: errors.slice(0, 10) // Return first 10 errors
+          uploadId: uploadId.toString(),
+          errors: errors.slice(0, 10)
         }
       });
-
     } catch (parseError: any) {
-      await client.query('ROLLBACK');
-      
-      // Update upload history with error
-      await client.query(
-        `UPDATE aws_upload_history 
-         SET status = $1, error_message = $2, processing_completed_at = NOW()
-         WHERE id = $3`,
-        ['failed', parseError.message, uploadId]
-      );
+      uploadRecord.status = 'failed';
+      uploadRecord.error_message = parseError.message;
+      uploadRecord.processing_completed_at = new Date();
+      await uploadRecord.save();
 
-      return NextResponse.json(
-        { error: `Failed to process CSV: ${parseError.message}` },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: `Failed to process CSV: ${parseError.message}` }, { status: 400 });
     }
-
   } catch (error: any) {
-    await client.query('ROLLBACK');
     console.error('AWS tracker upload error:', error);
-    return NextResponse.json(
-      { error: error.message || 'Internal server error' },
-      { status: 500 }
-    );
-  } finally {
-    client.release();
+    return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 });
   }
 }
 
 // GET: Retrieve AWS carbon footprint data and analytics
 export async function GET(request: NextRequest) {
-  const client = await pool.connect();
-  
   try {
-    // Verify user authentication
     const userId = getUserFromToken(request);
     if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized. Please log in.' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
     }
 
     const { searchParams } = new URL(request.url);
-    const timeRange = parseInt(searchParams.get('timeRange') || '6'); // Default 6 months
+    const timeRange = parseInt(searchParams.get('timeRange') || '6');
     const analysisType = searchParams.get('type') || 'overview';
 
+    await connectDB();
+
     if (analysisType === 'overview') {
-      // Get overview analytics
-      const [metricsResult, trendsResult, servicesResult, regionsResult, recommendationsResult] = await Promise.all([
-        // Overall metrics - FIXED: Changed usage_month to metric_month
-        client.query(
-          `SELECT 
-            COUNT(DISTINCT metric_month) as total_months,
-            SUM(total_mbm_emissions) as total_emissions,
-            AVG(total_mbm_emissions) as avg_monthly_emissions,
-            MAX(total_mbm_emissions) as peak_emissions,
-            MIN(total_mbm_emissions) as lowest_emissions
-           FROM aws_carbon_metrics
-           WHERE user_id = $1
-             AND metric_month >= NOW() - INTERVAL '1 month' * $2`,
-          [userId, timeRange]
-        ),
+      const monthsAgo = new Date();
+      monthsAgo.setMonth(monthsAgo.getMonth() - timeRange);
 
-        // Monthly trends
-        client.query(
-          `SELECT 
-            metric_month,
-            total_mbm_emissions,
-            total_lbm_emissions,
-            mom_change_percentage,
-            total_records
-           FROM aws_carbon_metrics
-           WHERE user_id = $1
-             AND metric_month >= NOW() - INTERVAL '1 month' * $2
-           ORDER BY metric_month DESC`,
-          [userId, timeRange]
-        ),
+      const footprintQuery = { user_id: userId, usage_month: { $gte: monthsAgo } };
 
-        // Top services
-        client.query(
-          `SELECT 
-            product_code,
-            SUM(total_mbm_emissions_value) as total_emissions,
-            COUNT(*) as record_count,
-            AVG(total_mbm_emissions_value) as avg_emissions
-           FROM aws_carbon_footprint
-           WHERE user_id = $1
-             AND usage_month >= NOW() - INTERVAL '1 month' * $2
-           GROUP BY product_code
-           ORDER BY total_emissions DESC
-           LIMIT 10`,
-          [userId, timeRange]
-        ),
-
-        // Top regions
-        client.query(
-          `SELECT 
-            location,
-            SUM(total_mbm_emissions_value) as total_emissions,
-            COUNT(*) as record_count,
-            AVG(total_mbm_emissions_value) as avg_emissions
-           FROM aws_carbon_footprint
-           WHERE user_id = $1
-             AND usage_month >= NOW() - INTERVAL '1 month' * $2
-           GROUP BY location
-           ORDER BY total_emissions DESC
-           LIMIT 10`,
-          [userId, timeRange]
-        ),
-
-        // Active recommendations
-        client.query(
-          `SELECT 
-            id, category, priority, title, description,
-            potential_co2_reduction, action_items,
-            related_service, related_region, generated_at
-           FROM aws_carbon_recommendations
-           WHERE user_id = $1 AND status = 'active'
-           ORDER BY 
-             CASE priority 
-               WHEN 'high' THEN 1
-               WHEN 'medium' THEN 2
-               WHEN 'low' THEN 3
-             END,
-             potential_co2_reduction DESC
-           LIMIT 10`,
-          [userId]
-        )
+      const totalAgg = await AWSCarbonFootprint.aggregate([
+        { $match: footprintQuery },
+        { $group: {
+            _id: null,
+            total_emissions: { $sum: "$total_mbm_emissions_value" },
+            peak_emissions: { $max: "$total_mbm_emissions_value" },
+            lowest_emissions: { $min: "$total_mbm_emissions_value" },
+            months: { $addToSet: "$usage_month" }
+        }}
       ]);
+
+      const totalInfo = totalAgg[0] || { total_emissions: 0, peak_emissions: 0, lowest_emissions: 0, months: [] };
+      const total_months = totalInfo.months.length;
+      const metricsResult = {
+        total_months,
+        total_emissions: totalInfo.total_emissions,
+        avg_monthly_emissions: total_months > 0 ? totalInfo.total_emissions / total_months : 0,
+        peak_emissions: totalInfo.peak_emissions,
+        lowest_emissions: totalInfo.lowest_emissions
+      };
+
+      const trendsResult = await AWSCarbonFootprint.aggregate([
+        { $match: footprintQuery },
+        { $group: {
+            _id: "$usage_month",
+            total_mbm_emissions: { $sum: "$total_mbm_emissions_value" },
+            total_lbm_emissions: { $sum: "$total_lbm_emissions_value" },
+            total_records: { $sum: 1 }
+        }},
+        { $sort: { _id: -1 } },
+        { $project: {
+            metric_month: "$_id",
+            total_mbm_emissions: 1,
+            total_lbm_emissions: 1,
+            total_records: 1
+        }}
+      ]);
+
+      const servicesResult = await AWSCarbonFootprint.aggregate([
+        { $match: footprintQuery },
+        { $group: {
+            _id: "$product_code",
+            total_emissions: { $sum: "$total_mbm_emissions_value" },
+            record_count: { $sum: 1 },
+            avg_emissions: { $avg: "$total_mbm_emissions_value" }
+        }},
+        { $sort: { total_emissions: -1 } },
+        { $limit: 10 },
+        { $project: {
+            product_code: "$_id",
+            total_emissions: 1,
+            record_count: 1,
+            avg_emissions: 1
+        }}
+      ]);
+
+      const regionsResult = await AWSCarbonFootprint.aggregate([
+        { $match: footprintQuery },
+        { $group: {
+            _id: "$location",
+            total_emissions: { $sum: "$total_mbm_emissions_value" },
+            record_count: { $sum: 1 },
+            avg_emissions: { $avg: "$total_mbm_emissions_value" }
+        }},
+        { $sort: { total_emissions: -1 } },
+        { $limit: 10 },
+        { $project: {
+            location: "$_id",
+            total_emissions: 1,
+            record_count: 1,
+            avg_emissions: 1
+        }}
+      ]);
+
+      const recommendationsResult = await AWSCarbonRecommendation.find({
+        user_id: userId,
+        status: 'active'
+      }).sort({ potential_co2_reduction: -1 }).limit(10).lean();
 
       return NextResponse.json({
         success: true,
         data: {
-          metrics: metricsResult.rows[0] || {},
-          trends: trendsResult.rows || [],
-          topServices: servicesResult.rows || [],
-          topRegions: regionsResult.rows || [],
-          recommendations: recommendationsResult.rows || []
+          metrics: metricsResult,
+          trends: trendsResult,
+          topServices: servicesResult,
+          topRegions: regionsResult,
+          recommendations: recommendationsResult
         }
       });
     }
 
-    return NextResponse.json({
-      success: true,
-      data: {}
-    });
+    return NextResponse.json({ success: true, data: {} });
 
   } catch (error: any) {
     console.error('AWS tracker GET error:', error);
-    return NextResponse.json(
-      { error: error.message || 'Internal server error' },
-      { status: 500 }
-    );
-  } finally {
-    client.release();
+    return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 });
   }
 }
 
 // DELETE: Remove specific upload or all data
 export async function DELETE(request: NextRequest) {
-  const client = await pool.connect();
-  
   try {
-    // Verify user authentication
     const userId = getUserFromToken(request);
     if (!userId) {
-      return NextResponse.json(
-        { error: 'Unauthorized. Please log in.' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'Unauthorized. Please log in.' }, { status: 401 });
     }
 
     const { searchParams } = new URL(request.url);
     const uploadId = searchParams.get('uploadId');
 
-    await client.query('BEGIN');
+    await connectDB();
 
     if (uploadId) {
-      // Delete specific upload data
-      await client.query(
-        `DELETE FROM aws_carbon_footprint 
-         WHERE user_id = $1 
-           AND file_name = (SELECT file_name FROM aws_upload_history WHERE id = $2)`,
-        [userId, uploadId]
-      );
-
-      await client.query(
-        `DELETE FROM aws_upload_history WHERE id = $1 AND user_id = $2`,
-        [uploadId, userId]
-      );
+      const upload = await AWSUploadHistory.findOne({ _id: uploadId, user_id: userId });
+      if (upload) {
+        await AWSCarbonFootprint.deleteMany({ user_id: userId, file_name: upload.file_name });
+        await upload.deleteOne();
+      }
     } else {
-      // Delete all AWS data for user
-      await client.query('DELETE FROM aws_carbon_footprint WHERE user_id = $1', [userId]);
-      await client.query('DELETE FROM aws_carbon_metrics WHERE user_id = $1', [userId]);
-      await client.query('DELETE FROM aws_carbon_recommendations WHERE user_id = $1', [userId]);
-      await client.query('DELETE FROM aws_upload_history WHERE user_id = $1', [userId]);
+      await AWSCarbonFootprint.deleteMany({ user_id: userId });
+      await AWSCarbonRecommendation.deleteMany({ user_id: userId });
+      await AWSUploadHistory.deleteMany({ user_id: userId });
     }
 
-    await client.query('COMMIT');
-
-    return NextResponse.json({
-      success: true,
-      message: 'Data deleted successfully'
-    });
+    return NextResponse.json({ success: true, message: 'Data deleted successfully' });
 
   } catch (error: any) {
-    await client.query('ROLLBACK');
     console.error('AWS tracker DELETE error:', error);
-    return NextResponse.json(
-      { error: error.message || 'Internal server error' },
-      { status: 500 }
-    );
-  } finally {
-    client.release();
+    return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 });
   }
 }

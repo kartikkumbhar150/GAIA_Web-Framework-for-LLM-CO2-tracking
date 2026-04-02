@@ -332,9 +332,9 @@ export default function Dashboard() {
     p === "high" ? "bg-red-500" : p === "medium" ? "bg-amber-500" : "bg-blue-500";
 
   if (loading) return (
-    <div className="flex h-screen items-center justify-center bg-gray-50">
+    <div className="flex h-screen items-center justify-center bg-green-50">
       <div className="text-center">
-        <div className="w-14 h-14 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
+        <div className="w-14 h-14 border-4 border-green-500 border-t-transparent rounded-full animate-spin mx-auto" />
         <p className="mt-4 text-gray-500 font-medium">Loading GAIA...</p>
       </div>
     </div>
@@ -344,33 +344,33 @@ export default function Dashboard() {
   const hasAWSData = awsData && awsData.metrics && awsData.metrics.total_emissions > 0;
 
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden font-sans">
+    <div className="flex h-screen bg-green-50/30 overflow-hidden font-sans">
 
       {/* ── Sidebar ── */}
-      <aside className="w-60 bg-white border-r border-gray-100 flex flex-col shrink-0">
-        <div className="p-5 border-b border-gray-100">
+      <aside className="w-60 bg-white border-r border-green-100 flex flex-col shrink-0">
+        <div className="p-5 border-b border-green-100">
           <div className="flex items-center gap-2">
-            <div className="size-9 bg-emerald-600 rounded-xl flex items-center justify-center">
+            <div className="size-9 bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl flex items-center justify-center shadow-md">
               <Leaf className="size-5 text-white" />
             </div>
-            <span className="text-xl font-bold text-gray-900 tracking-tight">GAIA</span>
+            <span className="text-xl font-bold text-gradient tracking-tight">GAIA</span>
           </div>
-          <p className="text-xs text-emerald-600 font-medium mt-1 ml-0.5">AI Carbon Intelligence</p>
+          <p className="text-xs text-green-600 font-medium mt-1 ml-0.5">AI Carbon Intelligence</p>
         </div>
 
         <nav className="flex-1 p-3 space-y-0.5">
           {[
             { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard", active: true },
-            { href: "#", icon: FileText, label: "Reports" },
+            { href: "/projects", icon: Layers, label: "Projects" },
             { href: "/aws-tracker", icon: Cloud, label: "AWS Analyzer" },
             { href: "/suggestions", icon: Sparkles, label: "AI Suggestions" },
             { href: "#", icon: Settings, label: "Settings" },
           ].map(({ href, icon: Icon, label, active }) => (
             <a key={label} href={href}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
+              className={`sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
                 active
-                  ? "bg-emerald-50 text-emerald-700"
-                  : "text-gray-500 hover:bg-gray-50 hover:text-gray-800"
+                  ? "sidebar-link-active bg-green-50 text-green-700"
+                  : "text-gray-500 hover:bg-green-50/50 hover:text-gray-800"
               }`}>
               <Icon className="size-4" />
               {label}
@@ -396,9 +396,9 @@ export default function Dashboard() {
           </div>
         )}
 
-        <div className="p-3 border-t border-gray-100">
+        <div className="p-3 border-t border-green-100">
           <div className="flex items-center gap-2 mb-3">
-            <div className="size-8 bg-emerald-100 rounded-full flex items-center justify-center text-emerald-700 font-bold text-sm">
+            <div className="size-8 bg-green-100 rounded-full flex items-center justify-center text-green-700 font-bold text-sm">
               {user?.name?.charAt(0).toUpperCase() ?? "U"}
             </div>
             <div className="flex-1 min-w-0">
