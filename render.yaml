@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: gaia-flask-backend
+    env: python
+    buildCommand: "cd flask && pip install -r requirements.txt"
+    startCommand: "cd flask && gunicorn app:app"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.10.0
+      - key: PORT
+        value: 10000
+      - key: FLASK_ENV
+        value: production
+      - key: FRONTEND_URL
+        value: "https://*.vercel.app" # Will allow CORS for any vercel deployment
+      - key: ELECTRICITY_MAPS_API_KEY
+        sync: false # Set this in the Render dashboard
