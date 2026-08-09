@@ -2,8 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import jwt from "jsonwebtoken";
-import connectDB from "@/lib/mongoose";
-import { LLMPrompt } from "@/lib/models/LLMPrompt";
+import prisma from "@/lib/prisma";
 
 const FLASK_SERVICE_URL = process.env.FLASK_SERVICE_URL || "http://localhost:5001";
 
@@ -102,49 +101,52 @@ export async function POST(request: NextRequest) {
 
   // ── Persist to DB ─────────────────────────────────────────────
   try {
-    await connectDB();
-
-    const record = await LLMPrompt.create({
-      user_id: decoded.userId,
-      input_raw: body.input_raw ?? null,
-      input_tokens: calc.tokens.input,
-      output_tokens: calc.tokens.output,
-      total_tokens: calc.tokens.total,
-      is_cached: calc.assumptions.cached,
-      model_name: calc.model,
-      llm: body.llm ?? calc.provider,
-      energy_kwh: calc.energy_kwh,
-      co2_grams: calc.co2_grams,
-      water_liters: calc.water_liters,
-      cloud_provider: calc.cloud.provider,
-      cloud_region: calc.cloud.region,
-      grid_zone: calc.cloud.grid_zone,
-      carbon_intensity_g_per_kwh: calc.grid_data.carbon_intensity_g_per_kwh,
-      captured_at: new Date(calc.timestamp),
-      co2_calculated: true,
-    } as any);
+    const record = await prisma.llmprompts.create({
+      data: {
+        user_id: decoded.userId,
+        input_raw: body.input_raw ?? null,
+        input_tokens: calc.tokens.input,
+        output_tokens: calc.tokens.output,
+        is_cached: calc.assumptions.cached,
+        model: calc.model,
+        llm: body.llm ?? calc.provider,
+        energy_kwh: calc.energy_kwh,
+        co2_grams: calc.co2_grams,
+        water_liters: calc.water_liters,
+        cloud_provider: calc.cloud.provider,
+        cloud_region: calc.cloud.region,
+        grid_zone: calc.cloud.grid_zone,
+        carbon_intensity_g_per_kwh: calc.grid_data.carbon_intensity_g_per_kwh,
+        captured_at: new Date(calc.timestamp),
+        co2_calculated: true,
+      }
+    });
 
     // Quick 30-day summary for the response
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
     
-    const [summaryAgg] = await LLMPrompt.aggregate([
-      { $match: { user_id: decoded.userId, captured_at: { $gte: thirtyDaysAgo } } },
-      { $group: {
-          _id: null,
-          total_prompts: { $sum: 1 },
-          total_tokens: { $sum: "$total_tokens" },
-          total_co2_grams: { $sum: "$co2_grams" },
-          total_energy_kwh: { $sum: "$energy_kwh" }
-      }}
-    ]);
+    const summaryAgg = await prisma.llmprompts.aggregate({
+      where: { user_id: decoded.userId, captured_at: { gte: thirtyDaysAgo } },
+      _count: { _all: true },
+      _sum: {
+        total_tokens: true,
+        co2_grams: true,
+        energy_kwh: true
+      }
+    });
 
-    const s = summaryAgg || { total_prompts: 0, total_tokens: 0, total_co2_grams: 0, total_energy_kwh: 0 };
+    const s = {
+      total_prompts: summaryAgg._count._all || 0,
+      total_tokens: summaryAgg._sum.total_tokens || 0,
+      total_co2_grams: Number(summaryAgg._sum.co2_grams || 0),
+      total_energy_kwh: Number(summaryAgg._sum.energy_kwh || 0)
+    };
 
     return NextResponse.json({
       success: true,
       data: {
-        id:         record._id.toString(),
+        id:         record.id.toString(),
         captured_at: record.captured_at,
         model:      calc.model,
         provider:   calc.provider,

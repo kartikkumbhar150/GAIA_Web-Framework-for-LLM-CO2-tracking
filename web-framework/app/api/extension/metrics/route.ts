@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import connectDB from "@/lib/mongoose";
-import { LLMPrompt } from "@/lib/models/LLMPrompt";
+import prisma from "@/lib/prisma";
 import { verifyJWT } from "@/lib/jwt";
 
 // 🔐 CORS Headers (allow extension requests)
@@ -81,27 +80,26 @@ export async function POST(req: Request) {
     const finalInputTokens = input_tokens_after ?? input_tokens_before ?? 0;
     const finalTotalTokens = finalInputTokens + output_tokens;
 
-    /* ---------------- INSERT INTO MongoDB ---------------- */
-    await connectDB();
-    
-    await LLMPrompt.create({
-      user_id: payload.userId,
-      input_raw: input_raw ?? null,
-      input_tokens: finalInputTokens,
-      output_tokens: output_tokens,
-      total_tokens: finalTotalTokens,
-      is_cached: is_cached,
-      model_name: model,
-      llm: site,
-      energy_kwh: energy_kwh ?? 0,
-      co2_grams: co2_grams ?? 0,
-      water_liters: water_liters ?? 0,
-      cloud_provider: cloud_provider ?? null,
-      cloud_region: cloud_region ?? null,
-      grid_zone: grid_zone ?? null,
-      carbon_intensity_g_per_kwh: carbon_intensity_g_per_kwh ?? null,
-      co2_calculated: (co2_grams != null) // if metrics provided via extension, it's calculated
-    } as any);
+    /* ---------------- INSERT INTO PostgreSQL ---------------- */
+    await prisma.llmprompts.create({
+      data: {
+        user_id: payload.userId as string,
+        input_raw: input_raw ?? null,
+        input_tokens: finalInputTokens,
+        output_tokens: output_tokens,
+        is_cached: is_cached,
+        model: model,
+        llm: site,
+        energy_kwh: energy_kwh ?? 0,
+        co2_grams: co2_grams ?? 0,
+        water_liters: water_liters ?? 0,
+        cloud_provider: cloud_provider ?? null,
+        cloud_region: cloud_region ?? null,
+        grid_zone: grid_zone ?? null,
+        carbon_intensity_g_per_kwh: carbon_intensity_g_per_kwh ?? null,
+        co2_calculated: (co2_grams != null) // if metrics provided via extension, it's calculated
+      }
+    });
 
     console.log(`✅ Metrics saved for user ${payload.userId}: ${site} - ${model}`);
     console.log(`📊 Tokens: input=${finalInputTokens}, output=${output_tokens}`);

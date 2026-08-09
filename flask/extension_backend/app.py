@@ -48,6 +48,10 @@ def token_required(f):
     """Decorator to validate JWT tokens"""
     @wraps(f)
     def decorated(*args, **kwargs):
+        # Allow OPTIONS preflight requests to pass through
+        if request.method == 'OPTIONS':
+            return f(None, *args, **kwargs)
+
         token = None
         
         # Get token from Authorization header

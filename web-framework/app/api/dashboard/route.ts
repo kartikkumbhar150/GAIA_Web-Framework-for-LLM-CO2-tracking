@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import jwt from "jsonwebtoken";
-import connectDB from "@/lib/mongoose";
-import { User } from "@/lib/models/User";
+import prisma from "@/lib/prisma";
 
 export async function GET() {
   try {
@@ -22,8 +21,10 @@ export async function GET() {
       process.env.JWT_SECRET as string
     ) as { userId: string };
 
-    await connectDB();
-    const user = await User.findById(decoded.userId).select("name email").lean();
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { name: true, email: true }
+    });
 
     if (!user) {
       return NextResponse.json(

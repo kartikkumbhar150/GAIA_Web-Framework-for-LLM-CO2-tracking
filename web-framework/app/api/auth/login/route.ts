@@ -1,41 +1,56 @@
-import { NextResponse } from "next/server";
-import connectDB from "@/lib/mongoose";
-import { User } from "@/lib/models/User";
+import { NextRequest, NextResponse } from "next/server";
+import prisma from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
 import { signJWT } from "@/lib/jwt";
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
     const { email, password } = await req.json();
 
-    await connectDB();
-    const user = await User.findOne({ email });
-
-    if (!user) {
-      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+    if (!email || !password) {
+      return NextResponse.json(
+        { error: "Email and password are required" },
+        { status: 400 }
+      );
     }
 
-    const valid = await verifyPassword(password, user.password || '');
+    // Look up the user by email
+    const user = await prisma.user.findUnique({ where: { email } });
 
+    if (!user || !user.password_hash) {
+      return NextResponse.json(
+        { error: "Invalid email or password" },
+        { status: 401 }
+      );
+    }
+
+    // Verify password
+    const valid = await verifyPassword(password, user.password_hash);
     if (!valid) {
-      return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Invalid email or password" },
+        { status: 401 }
+      );
     }
 
-    const token = await signJWT({ userId: user._id.toString() });
+    // Sign a JWT and set it as an HTTP-only cookie
+    const token = await signJWT({ userId: user.id });
 
-    const res = NextResponse.json({ success: true, message: "Login successful" });
-    const isSecure = req.headers.get("x-forwarded-proto") === "https" || req.url.startsWith("https://");
-    res.cookies.set("token", token, {
+    const response = NextResponse.json({ success: true });
+    response.cookies.set("token", token, {
       httpOnly: true,
-      secure: isSecure,
+      secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 7, // 7 days
       path: "/",
+      maxAge: 60 * 60 * 24 * 7, // 7 days
     });
 
-    return res;
-  } catch (err: any) {
-    console.error("Login Error:", err);
-    return NextResponse.json({ error: "Internal Server Error", message: err.message }, { status: 500 });
+    return response;
+  } catch (err) {
+    console.error("[/api/auth/login]", err);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 }
+    );
   }
 }

@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import connectDB from "@/lib/mongoose";
-import { User } from "@/lib/models/User";
+import prisma from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
 import { signJWT } from "@/lib/jwt";
 
@@ -27,8 +26,7 @@ export async function POST(req: Request) {
     const { email, password } = await req.json();
     console.log("BODY:", { email, password });
 
-    await connectDB();
-    const user = await User.findOne({ email });
+    const user = await prisma.user.findUnique({ where: { email } });
 
     if (!user) {
       return NextResponse.json(
@@ -37,7 +35,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const valid = await verifyPassword(password, user.password || '');
+    const valid = await verifyPassword(password, user.password_hash || '');
 
     if (!valid) {
       return NextResponse.json(
@@ -46,7 +44,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const token = await signJWT({ userId: user._id.toString() });
+    const token = await signJWT({ userId: user.id });
 
     return NextResponse.json(
       { success: true, token },

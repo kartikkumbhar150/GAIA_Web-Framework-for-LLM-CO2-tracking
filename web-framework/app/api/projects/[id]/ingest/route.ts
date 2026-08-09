@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import connectDB from "@/lib/mongoose";
-import { Project } from "@/lib/models/Project";
-import { ExternalEmission } from "@/lib/models/ExternalEmission";
-import { LLMPrompt } from "@/lib/models/LLMPrompt";
-import { Badge } from "@/lib/models/Badge";
+import prisma from "@/lib/prisma";
 
 // POST — Ingest external emissions data (CodeCarbon, EcoLogits, custom SDK)
 // Auth: Project API key in Authorization header (Bearer gaia_xxx)
@@ -18,10 +14,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
     const apiKey = authHeader.slice(7);
 
-    await connectDB();
-
     // Validate key and get project
-    const project = await Project.findOne({ _id: projectId, api_key: apiKey });
+    const project = await prisma.project.findFirst({
+      where: { id: projectId, api_key: apiKey }
+    });
 
     if (!project) return NextResponse.json({ error: "Invalid project or API key" }, { status: 401 });
     if (!project.is_active) return NextResponse.json({ error: "Project is archived" }, { status: 403 });
@@ -45,50 +41,51 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     // Insert emission record
-    const record = await ExternalEmission.create({
-      project_id: projectId,
-      user_id: project.user_id.toString(),
-      source,
-      framework: framework || '',
-      model_name,
-      energy_kwh,
-      co2_grams,
-      metadata: { duration_seconds, cpu_power_w, gpu_power_w, ...metadata },
-    }) as any;
+    const record = await prisma.externalEmission.create({
+      data: {
+        project_id: projectId,
+        user_id: project.user_id,
+        source,
+        framework: framework || '',
+        model_name,
+        energy_kwh,
+        co2_grams,
+        metadata: { duration_seconds, cpu_power_w, gpu_power_w, ...metadata },
+      }
+    });
 
     // Check budget
     let budgetWarning = null;
     if (project.co2_budget_grams) {
-      const llmAgg = await LLMPrompt.aggregate([
-        { $match: { project_id: projectId, co2_calculated: true } },
-        { $group: { _id: null, total: { $sum: "$co2_grams" } } }
-      ]);
-      const extAgg = await ExternalEmission.aggregate([
-        { $match: { project_id: projectId } },
-        { $group: { _id: null, total: { $sum: "$co2_grams" } } }
-      ]);
+      const llmAgg = await prisma.llmprompts.aggregate({
+        where: { project_id: projectId, co2_calculated: true },
+        _sum: { co2_grams: true }
+      });
+      const extAgg = await prisma.externalEmission.aggregate({
+        where: { project_id: projectId },
+        _sum: { co2_grams: true }
+      });
 
-      const llmTotal = llmAgg[0]?.total || 0;
-      const extTotal = extAgg[0]?.total || 0;
+      const llmTotal = Number(llmAgg._sum.co2_grams || 0);
+      const extTotal = extAgg._sum.co2_grams || 0;
       const total_co2 = llmTotal + extTotal;
 
       const usedPct = (total_co2 / project.co2_budget_grams) * 100;
 
       if (usedPct >= 100) {
         budgetWarning = { level: "exceeded", used_pct: Math.round(usedPct * 10) / 10, message: "CO₂ budget exceeded!" };
-        // We do not have a budget_alerts mongoose schema, so skipping insert here or could add one
       } else if (usedPct >= (project.alert_threshold_pct || 80)) {
         budgetWarning = { level: "warning", used_pct: Math.round(usedPct * 10) / 10, message: `CO₂ budget at ${Math.round(usedPct)}%` };
       }
     }
 
     // Check and award badges
-    await checkAndAwardBadges(project.user_id.toString());
+    await checkAndAwardBadges(project.user_id);
 
     return NextResponse.json({
       success: true,
       data: {
-        id: record._id.toString(),
+        id: record.id,
         captured_at: record.captured_at,
         co2_grams,
         energy_kwh,
@@ -105,13 +102,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 // Badge checking helper
 async function checkAndAwardBadges(userId: string) {
   try {
-    const promptCount = await LLMPrompt.countDocuments({ user_id: userId });
+    const promptCount = await prisma.llmprompts.count({ where: { user_id: userId } });
     
-    const co2Agg = await LLMPrompt.aggregate([
-      { $match: { user_id: userId, co2_calculated: true } },
-      { $group: { _id: null, total: { $sum: "$co2_grams" } } }
-    ]);
-    const total_co2 = co2Agg[0]?.total || 0;
+    const co2Agg = await prisma.llmprompts.aggregate({
+      where: { user_id: userId, co2_calculated: true },
+      _sum: { co2_grams: true }
+    });
+    const total_co2 = Number(co2Agg._sum.co2_grams || 0);
 
     const badges = [];
     if (promptCount >= 1) badges.push({ type: "first_track", title: "First Steps", desc: "Tracked your first LLM prompt", icon: "🌱" });
@@ -120,17 +117,19 @@ async function checkAndAwardBadges(userId: string) {
     if (total_co2 > 0 && total_co2 < 100) badges.push({ type: "low_carbon", title: "Carbon Conscious", desc: "Keeping emissions under 100g", icon: "💚" });
 
     for (const b of badges) {
-      await Badge.updateOne(
-        { user_id: userId, badge_type: b.type },
-        { 
-          $setOnInsert: { 
-            title: b.title, 
-            description: b.desc, 
-            icon: b.icon 
-          } 
+      await prisma.badge.upsert({
+        where: {
+          user_id_badge_type: { user_id: userId, badge_type: b.type }
         },
-        { upsert: true }
-      );
+        create: {
+          user_id: userId,
+          badge_type: b.type,
+          title: b.title,
+          description: b.desc,
+          icon: b.icon
+        },
+        update: {} // Don't update if already exists
+      });
     }
   } catch (e) {
     console.error("[badges] check error:", e);

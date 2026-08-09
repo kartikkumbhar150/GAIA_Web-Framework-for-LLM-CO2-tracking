@@ -1,0 +1,207 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id                       String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                     String                    @db.VarChar(100)
+  email                    String                    @unique @db.VarChar(255)
+  password_hash            String?
+  provider                 String?                   @db.VarChar(50)
+  provider_id              String?                   @db.VarChar(255)
+  created_at               DateTime?                 @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime?                 @default(now()) @db.Timestamptz(6)
+  last_login               DateTime?                 @db.Timestamptz(6)
+  is_active                Boolean?                  @default(true)
+  settings                 Json?                     @default("{}")
+
+  // Existing relations
+  aws_carbon_footprint     aws_carbon_footprint[]
+  aws_carbon_metrics       aws_carbon_metrics[]
+  awsCarbonRecommendations AWSCarbonRecommendation[]
+  aws_upload_history       aws_upload_history[]
+  llmprompts               llmprompts[]
+
+  // New relations from MongoDB migration
+  projects                 Project[]
+  externalEmissions        ExternalEmission[]
+  badges                   Badge[]
+
+  @@index([created_at(sort: Desc)], map: "idx_users_created_at")
+  @@index([email], map: "idx_users_email")
+  @@index([provider, provider_id], map: "idx_users_provider", where: raw("(provider IS NOT NULL)"))
+  @@map("users")
+}
+
+model Project {
+  id                  String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id             String             @db.Uuid
+  name                String             @db.VarChar(255)
+  description         String?
+  api_key             String             @unique @db.VarChar(255)
+  target_co2_kg       Float?
+  co2_budget_grams    Float?
+  token_budget        Int?
+  alert_threshold_pct Float?             @default(80)
+  environment         String             @default("development") @db.VarChar(50)
+  is_active           Boolean            @default(true)
+  created_at          DateTime           @default(now()) @db.Timestamptz(6)
+
+  user                User               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  llmprompts          llmprompts[]
+  externalEmissions   ExternalEmission[]
+
+  @@index([user_id])
+  @@map("projects")
+}
+
+model ExternalEmission {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     String   @db.Uuid
+  project_id  String   @db.Uuid
+  source      String   @db.VarChar(255)
+  framework   String   @db.VarChar(255)
+  model_name  String?  @db.VarChar(255)
+  co2_grams   Float    @default(0)
+  energy_kwh  Float    @default(0)
+  metadata    Json?
+  captured_at DateTime @default(now()) @db.Timestamptz(6)
+
+  user        User     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  project     Project  @relation(fields: [project_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id])
+  @@index([project_id])
+  @@map("external_emissions")
+}
+
+model Badge {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     String   @db.Uuid
+  badge_type  String   @db.VarChar(100)
+  title       String   @db.VarChar(255)
+  description String?
+  icon        String?
+  earned_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  user        User     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, badge_type])
+  @@map("badges")
+}
+
+model AWSCarbonRecommendation {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                 String    @db.Uuid
+  category                String    @db.VarChar(50)
+  priority                String    @db.VarChar(20)
+  title                   String    @db.VarChar(255)
+  description             String
+  potential_co2_reduction Decimal?  @db.Decimal(15, 6)
+  potential_cost_savings  Decimal?  @db.Decimal(15, 2)
+  action_items            Json?
+  related_service         String?   @db.VarChar(100)
+  related_region          String?   @db.VarChar(100)
+  status                  String?   @default("active") @db.VarChar(20)
+  generated_at            DateTime? @default(now()) @db.Timestamptz(6)
+  implemented_at          DateTime? @db.Timestamptz(6)
+  created_at              DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at              DateTime? @default(now()) @db.Timestamptz(6)
+  user                    User      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@map("aws_carbon_recommendations")
+}
+
+model aws_carbon_footprint {
+  id                        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                   String    @db.Uuid
+  usage_account_id          String    @db.VarChar(20)
+  total_mbm_emissions_value Decimal   @db.Decimal(15, 6)
+  total_mbm_emissions_unit  String?   @default("mtCO2e") @db.VarChar(20)
+  total_lbm_emissions_value Decimal   @db.Decimal(15, 6)
+  total_lbm_emissions_unit  String?   @default("mtCO2e") @db.VarChar(20)
+  product_code              String    @db.VarChar(100)
+  location                  String    @db.VarChar(100)
+  usage_month               DateTime  @db.Date
+  model_version             String?   @db.VarChar(50)
+  file_name                 String?   @db.VarChar(255)
+  upload_timestamp          DateTime? @default(now()) @db.Timestamptz(6)
+  created_at                DateTime? @default(now()) @db.Timestamptz(6)
+  updated_at                DateTime? @default(now()) @db.Timestamptz(6)
+  users                     User      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, usage_account_id, product_code, location, usage_month])
+  @@index([usage_month(sort: Desc)], map: "idx_aws_carbon_usage_month")
+  @@index([user_id], map: "idx_aws_carbon_user_id")
+}
+
+model aws_carbon_metrics {
+  id                    String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id               String    @db.Uuid
+  metric_month          DateTime  @db.Date
+  total_mbm_emissions   Decimal   @db.Decimal(15, 6)
+  total_lbm_emissions   Decimal   @db.Decimal(15, 6)
+  top_services          Json?
+  top_regions           Json?
+  mom_change_percentage Decimal?  @db.Decimal(8, 2)
+  total_records         Int?      @default(0)
+  last_updated          DateTime? @default(now()) @db.Timestamptz(6)
+  created_at            DateTime? @default(now()) @db.Timestamptz(6)
+  users                 User      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([user_id, metric_month])
+}
+
+model aws_upload_history {
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id                 String    @db.Uuid
+  file_name               String    @db.VarChar(255)
+  file_size               Int?
+  records_processed       Int?      @default(0)
+  records_failed          Int?      @default(0)
+  status                  String?   @default("processing") @db.VarChar(20)
+  error_message           String?
+  processing_started_at   DateTime? @default(now()) @db.Timestamptz(6)
+  processing_completed_at DateTime? @db.Timestamptz(6)
+  created_at              DateTime? @default(now()) @db.Timestamptz(6)
+  users                   User      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model llmprompts {
+  id                         Int       @id @default(autoincrement())
+  user_id                    String    @db.Uuid
+  project_id                 String?   @db.Uuid // Added for Next.js models
+  input_raw                  BigInt?
+  input_tokens               Int
+  output_tokens              Int
+  total_tokens               Int?      @default(dbgenerated("(input_tokens + output_tokens)"))
+  is_cached                  Boolean?  @default(false)
+  model                      String    @db.VarChar(255)
+  llm                        String    @db.VarChar(255)
+  energy_kwh                 Decimal   @db.Decimal(15, 8)
+  co2_grams                  Decimal   @db.Decimal(15, 4)
+  water_liters               Decimal   @db.Decimal(15, 4)
+  cloud_provider             String?   @db.VarChar(20)
+  cloud_region               String?   @db.VarChar(50)
+  grid_zone                  String?   @db.VarChar(10)
+  carbon_intensity_g_per_kwh Int?
+  captured_at                DateTime? @default(now()) @db.Timestamptz(6)
+  co2_calculated             Boolean   @default(false)
+  retry_count                Int       @default(0)
+  last_error                 String?
+
+  users                      User      @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  project                    Project?  @relation(fields: [project_id], references: [id], onDelete: Cascade, onUpdate: NoAction) // Added
+
+  @@index([captured_at(sort: Desc)], map: "idx_llmprompts_captured_at")
+  @@index([co2_calculated, retry_count], map: "idx_llmprompts_co2_pending", where: raw("(co2_calculated = false)"))
+  @@index([model], map: "idx_llmprompts_model")
+  @@index([user_id, captured_at(sort: Desc)], map: "idx_llmprompts_user_captured")
+  @@index([user_id], map: "idx_llmprompts_user_id")
+  @@index([project_id]) // Added
+}

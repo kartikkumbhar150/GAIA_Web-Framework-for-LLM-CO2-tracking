@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { signJWT } from "@/lib/jwt";
-import connectDB from "@/lib/mongoose";
-import { User } from "@/lib/models/User";
+import prisma from "@/lib/prisma";
 
 export async function POST(req: Request) {
   const { email, name } = await req.json();
@@ -11,27 +10,26 @@ export async function POST(req: Request) {
   }
 
   try {
-    await connectDB();
-    
     // Check if user exists
-    let existingUser = await User.findOne({ email });
+    let existingUser = await prisma.user.findUnique({ where: { email } });
     let userId;
 
     if (!existingUser) {
       // User doesn't exist - create new user
       console.log("📝 Creating new user for:", email);
       
-      const newUser = await User.create({
-        name: name || email.split('@')[0],
-        email: email,
-        password: '', // Empty password for OAuth users
+      const newUser = await prisma.user.create({
+        data: {
+          name: name || email.split('@')[0],
+          email: email,
+        }
       });
       
-      userId = newUser._id.toString();
+      userId = newUser.id;
       console.log("✅ New user created:", userId);
     } else {
       // User exists
-      userId = existingUser._id.toString();
+      userId = existingUser.id;
       console.log("✅ Existing user found:", userId);
     }
 

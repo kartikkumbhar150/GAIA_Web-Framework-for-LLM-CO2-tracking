@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import jwt from "jsonwebtoken";
-import connectDB from "@/lib/mongoose";
-import { Project } from "@/lib/models/Project";
-import { LLMPrompt } from "@/lib/models/LLMPrompt";
-import { ExternalEmission } from "@/lib/models/ExternalEmission";
+import prisma from "@/lib/prisma";
 
 // GET — List user's projects with usage summaries
 export async function GET() {
@@ -15,46 +12,49 @@ export async function GET() {
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as { userId: string };
 
-    await connectDB();
-
-    const projectsObj = await Project.find({ user_id: decoded.userId, is_active: true }).sort({ created_at: -1 }).lean();
+    const projectsObj = await prisma.project.findMany({
+      where: { user_id: decoded.userId, is_active: true },
+      orderBy: { created_at: 'desc' }
+    });
     
     // Manual merge to mimic the lateral joins which might be simpler since project count is usually low
     const projects = await Promise.all(projectsObj.map(async (p) => {
-      const pidStr = p._id.toString();
-      const llmAgg = await LLMPrompt.aggregate([
-        { $match: { project_id: pidStr, co2_calculated: true } },
-        { $group: { 
-            _id: null, 
-            prompt_count: { $sum: 1 }, 
-            total_co2: { $sum: "$co2_grams" }, 
-            total_tokens: { $sum: "$total_tokens" }, 
-            total_energy: { $sum: "$energy_kwh" } 
-          } 
+      const pidStr = p.id;
+      
+      const llmAgg = await prisma.llmprompts.aggregate({
+        where: { project_id: pidStr, co2_calculated: true },
+        _count: { _all: true },
+        _sum: {
+          co2_grams: true,
+          total_tokens: true,
+          energy_kwh: true
         }
-      ]);
-      const extAgg = await ExternalEmission.aggregate([
-        { $match: { project_id: pidStr } },
-        { $group: { 
-            _id: null, 
-            ext_co2: { $sum: "$co2_grams" }, 
-            ext_energy: { $sum: "$energy_kwh" } 
-          } 
+      });
+      
+      const extAgg = await prisma.externalEmission.aggregate({
+        where: { project_id: pidStr },
+        _sum: {
+          co2_grams: true,
+          energy_kwh: true
         }
-      ]);
+      });
 
-      const llmStats = llmAgg[0] || { prompt_count: 0, total_co2: 0, total_tokens: 0, total_energy: 0 };
-      const extStats = extAgg[0] || { ext_co2: 0, ext_energy: 0 };
+      const prompt_count = llmAgg._count._all || 0;
+      const total_co2 = Number(llmAgg._sum.co2_grams || 0);
+      const total_tokens = llmAgg._sum.total_tokens || 0;
+      const total_energy = Number(llmAgg._sum.energy_kwh || 0);
+
+      const ext_co2 = extAgg._sum.co2_grams || 0;
+      const ext_energy = extAgg._sum.energy_kwh || 0;
 
       return {
         ...p,
-        id: p._id.toString(),
-        total_prompts: llmStats.prompt_count,
-        total_co2_grams: llmStats.total_co2,
-        total_tokens: llmStats.total_tokens,
-        total_energy_kwh: llmStats.total_energy,
-        external_co2_grams: extStats.ext_co2,
-        external_energy_kwh: extStats.ext_energy,
+        total_prompts: prompt_count,
+        total_co2_grams: total_co2,
+        total_tokens: total_tokens,
+        total_energy_kwh: total_energy,
+        external_co2_grams: ext_co2,
+        external_energy_kwh: ext_energy,
       };
     }));
 
@@ -108,18 +108,19 @@ export async function POST(request: NextRequest) {
     const crypto = require("crypto");
     const apiKey = `gaia_${crypto.randomBytes(24).toString("hex")}`;
 
-    await connectDB();
-    const newProject = await Project.create({
-      user_id: decoded.userId,
-      name: name.trim(),
-      description: description || null,
-      co2_budget_grams: co2_budget_grams || null,
-      token_budget: token_budget || null,
-      alert_threshold_pct: alert_threshold_pct || 80,
-      api_key: apiKey,
-    }) as any;
+    const newProject = await prisma.project.create({
+      data: {
+        user_id: decoded.userId,
+        name: name.trim(),
+        description: description || null,
+        co2_budget_grams: co2_budget_grams || null,
+        token_budget: token_budget || null,
+        alert_threshold_pct: alert_threshold_pct || 80,
+        api_key: apiKey,
+      }
+    });
 
-    return NextResponse.json({ success: true, project: { ...newProject.toObject(), id: newProject._id.toString() } }, { status: 201 });
+    return NextResponse.json({ success: true, project: newProject }, { status: 201 });
   } catch (err: any) {
     console.error("[projects] POST error:", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

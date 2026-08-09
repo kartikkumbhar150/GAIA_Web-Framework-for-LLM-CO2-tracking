@@ -1,6 +1,5 @@
 // lib/co2-worker.ts
-import connectDB from "@/lib/mongoose";
-import { LLMPrompt } from "@/lib/models/LLMPrompt";
+import prisma from "@/lib/prisma";
 
 const FLASK_URL        = process.env.FLASK_SERVICE_URL ?? "http://localhost:5001";
 const POLL_MS          = Number(process.env.CO2_WORKER_POLL_MS   ?? 5_000);
@@ -16,9 +15,9 @@ interface FlaskResult {
 }
 
 async function ensureSchema(): Promise<void> {
-  // Not strictly needed in MongoDB, just ensuring connection
-  await connectDB();
-  console.log("[CO2Worker] ✅ MongoDB ready");
+  // Prisma handles connection automatically. Just verify connectivity.
+  await prisma.$queryRaw`SELECT 1`;
+  console.log("[CO2Worker] ✅ PostgreSQL ready");
 }
 
 async function checkFlaskHealth(): Promise<boolean> {
@@ -43,13 +42,14 @@ async function checkFlaskHealth(): Promise<boolean> {
 }
 
 async function fetchPending(): Promise<any[]> {
-  const prompts = await LLMPrompt.find({
-    co2_calculated: false,
-    input_tokens: { $ne: null },
-    output_tokens: { $ne: null },
-    model_name: { $ne: null },
-    $or: [{ retry_count: { $exists: false } }, { retry_count: { $lt: MAX_RETRY } }]
-  }).sort({ captured_at: 1 }).limit(BATCH);
+  const prompts = await prisma.llmprompts.findMany({
+    where: {
+      co2_calculated: false,
+      retry_count: { lt: MAX_RETRY }
+    },
+    orderBy: { captured_at: 'asc' },
+    take: BATCH
+  });
 
   return prompts;
 }
@@ -59,7 +59,7 @@ async function callFlask(row: any): Promise<FlaskResult> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      model_name:     row.model_name,
+      model_name:     row.model,
       input_tokens:   row.input_tokens,
       output_tokens:  row.output_tokens,
       cached:         row.is_cached ?? false,
@@ -83,9 +83,10 @@ async function callFlask(row: any): Promise<FlaskResult> {
   return data as FlaskResult;
 }
 
-async function persistResult(id: string, r: FlaskResult): Promise<void> {
-  await LLMPrompt.updateOne({ _id: id }, {
-    $set: {
+async function persistResult(id: number, r: FlaskResult): Promise<void> {
+  await prisma.llmprompts.update({
+    where: { id },
+    data: {
       energy_kwh: Math.max(0, r.energy_kwh),
       co2_grams: Math.max(0, r.co2_grams),
       water_liters: Math.max(0, r.water_liters),
@@ -98,10 +99,13 @@ async function persistResult(id: string, r: FlaskResult): Promise<void> {
   });
 }
 
-async function markFailure(id: string, msg: string): Promise<void> {
-  await LLMPrompt.updateOne({ _id: id }, {
-    $inc: { retry_count: 1 },
-    $set: { last_error: msg.slice(0, 500) }
+async function markFailure(id: number, msg: string): Promise<void> {
+  await prisma.llmprompts.update({
+    where: { id },
+    data: {
+      retry_count: { increment: 1 },
+      last_error: msg.slice(0, 500)
+    }
   });
 }
 
@@ -118,11 +122,11 @@ async function tick(): Promise<void> {
     for (const row of rows) {
       try {
         const result = await callFlask(row);
-        await persistResult(row._id.toString(), result);
-        console.log(`[CO2Worker] ✅ id=${row._id} model=${row.model_name} → co2=${result.co2_grams}g`);
+        await persistResult(row.id, result);
+        console.log(`[CO2Worker] ✅ id=${row.id} model=${row.model} → co2=${result.co2_grams}g`);
       } catch (err: any) {
-        console.error(`[CO2Worker] ❌ id=${row._id} → ${err.message}`);
-        await markFailure(row._id.toString(), err.message);
+        console.error(`[CO2Worker] ❌ id=${row.id} → ${err.message}`);
+        await markFailure(row.id, err.message);
       }
     }
   } catch (err) {

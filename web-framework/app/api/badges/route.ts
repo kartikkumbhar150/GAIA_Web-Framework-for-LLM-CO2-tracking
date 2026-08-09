@@ -1,11 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import jwt from "jsonwebtoken";
-import connectDB from "@/lib/mongoose";
-import { LLMPrompt } from "@/lib/models/LLMPrompt";
-import { Project } from "@/lib/models/Project";
-import { ExternalEmission } from "@/lib/models/ExternalEmission";
-import { Badge } from "@/lib/models/Badge";
+import prisma from "@/lib/prisma";
 
 // GET — Get user badges + check and award new ones
 export async function GET() {
@@ -17,25 +13,23 @@ export async function GET() {
     const decoded = jwt.verify(token, process.env.JWT_SECRET as string) as { userId: string };
     const userId = decoded.userId;
 
-    await connectDB();
-
     // Get user stats for badge evaluation
-    const totalPrompts = await LLMPrompt.countDocuments({ user_id: userId });
+    const totalPrompts = await prisma.llmprompts.count({ where: { user_id: userId } });
     
-    const co2Agg = await LLMPrompt.aggregate([
-      { $match: { user_id: userId, co2_calculated: true } },
-      { $group: { _id: null, total_co2: { $sum: "$co2_grams" } } }
-    ]);
-    const totalCo2 = co2Agg[0]?.total_co2 || 0;
+    const co2Agg = await prisma.llmprompts.aggregate({
+      where: { user_id: userId, co2_calculated: true },
+      _sum: { co2_grams: true }
+    });
+    const totalCo2 = Number(co2Agg._sum.co2_grams || 0);
 
-    const tokensAgg = await LLMPrompt.aggregate([
-      { $match: { user_id: userId } },
-      { $group: { _id: null, total_tokens: { $sum: "$total_tokens" } } }
-    ]);
-    const totalTokens = tokensAgg[0]?.total_tokens || 0;
+    const tokensAgg = await prisma.llmprompts.aggregate({
+      where: { user_id: userId },
+      _sum: { total_tokens: true }
+    });
+    const totalTokens = tokensAgg._sum.total_tokens || 0;
 
-    const projectCount = await Project.countDocuments({ user_id: userId, is_active: true });
-    const extCount = await ExternalEmission.countDocuments({ user_id: userId });
+    const projectCount = await prisma.project.count({ where: { user_id: userId, is_active: true } });
+    const extCount = await prisma.externalEmission.count({ where: { user_id: userId } });
 
     // Define all badges
     const allBadges = [
@@ -53,25 +47,30 @@ export async function GET() {
       { type: "ml_tracker", title: "ML Green Trainer", desc: "Tracked 10+ ML training runs", icon: "🤖", condition: extCount >= 10 },
     ];
 
-    // Award new badges
+    // Award new badges (upsert)
     for (const b of allBadges) {
       if (b.condition) {
-        await Badge.updateOne(
-          { user_id: userId, badge_type: b.type },
-          { 
-            $setOnInsert: { 
-              title: b.title, 
-              description: b.desc, 
-              icon: b.icon 
-            } 
+        await prisma.badge.upsert({
+          where: {
+            user_id_badge_type: { user_id: userId, badge_type: b.type }
           },
-          { upsert: true }
-        );
+          create: {
+            user_id: userId,
+            badge_type: b.type,
+            title: b.title,
+            description: b.desc,
+            icon: b.icon
+          },
+          update: {} // Don't update if already exists
+        });
       }
     }
 
     // Get all earned badges
-    const badges = await Badge.find({ user_id: userId }).sort({ earned_at: 1 }).lean();
+    const badges = await prisma.badge.findMany({
+      where: { user_id: userId },
+      orderBy: { earned_at: 'asc' }
+    });
 
     // All possible badges with earned status
     const badgeList = allBadges.map(b => ({

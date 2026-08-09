@@ -1,49 +1,59 @@
-import { NextResponse } from "next/server";
-import connectDB from "@/lib/mongoose";
-import { User } from "@/lib/models/User";
+import { NextRequest, NextResponse } from "next/server";
+import prisma from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { signJWT } from "@/lib/jwt";
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
     const { name, email, password } = await req.json();
 
     if (!name || !email || !password) {
-      return NextResponse.json({ error: "Missing fields" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Name, email, and password are required" },
+        { status: 400 }
+      );
     }
 
+    if (password.length < 6) {
+      return NextResponse.json(
+        { error: "Password must be at least 6 characters" },
+        { status: 400 }
+      );
+    }
+
+    // Check if user already exists
+    const existing = await prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      return NextResponse.json(
+        { error: "An account with this email already exists" },
+        { status: 409 }
+      );
+    }
+
+    // Hash password and create user
     const password_hash = await hashPassword(password);
-
-    await connectDB();
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
-      return NextResponse.json({ error: "User already exists" }, { status: 400 });
-    }
-
-    const newUser = await User.create({
-      name,
-      email,
-      password: password_hash,
+    const user = await prisma.user.create({
+      data: { name, email, password_hash },
     });
 
-    const token = await signJWT({ userId: newUser._id.toString() });
+    // Sign a JWT and set it as an HTTP-only cookie
+    const token = await signJWT({ userId: user.id });
 
-    const res = NextResponse.json({ success: true });
-    const isSecure = req.headers.get("x-forwarded-proto") === "https" || req.url.startsWith("https://");
-    res.cookies.set("token", token, {
+    const response = NextResponse.json({ success: true });
+    response.cookies.set("token", token, {
       httpOnly: true,
-      secure: isSecure,
+      secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 7,
       path: "/",
+      maxAge: 60 * 60 * 24 * 7, // 7 days
     });
 
-    return res;
-  } catch (err: any) {
-    console.error("Signup Error:", err);
-    return NextResponse.json({ 
-      error: "Signup failed", 
-      message: err.message || "Unknown error" 
-    }, { status: 500 });
+    return response;
+  } catch (err) {
+    console.error("[/api/auth/signup]", err);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 }
+    );
   }
 }

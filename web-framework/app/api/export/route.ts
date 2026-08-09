@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import jwt from "jsonwebtoken";
-import connectDB from "@/lib/mongoose";
-import { LLMPrompt } from "@/lib/models/LLMPrompt";
-import { ExternalEmission } from "@/lib/models/ExternalEmission";
+import prisma from "@/lib/prisma";
 
 export async function GET(req: Request) {
   try {
@@ -16,27 +14,34 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const projectId = searchParams.get("projectId");
 
-    await connectDB();
-
-    const query: any = { user_id: decoded.userId };
+    const llmWhere: any = { user_id: decoded.userId };
+    const extWhere: any = { user_id: decoded.userId };
     if (projectId) {
-      query.project_id = projectId;
+      llmWhere.project_id = projectId;
+      extWhere.project_id = projectId;
     }
 
-    const llmPrompts = await LLMPrompt.find(query).sort({ captured_at: -1 }).lean();
-    const externalEmissions = await ExternalEmission.find(query).sort({ captured_at: -1 }).lean();
+    const llmPrompts = await prisma.llmprompts.findMany({
+      where: llmWhere,
+      orderBy: { captured_at: 'desc' }
+    });
 
-    const llmRows = llmPrompts.map((p) => ({
+    const externalEmissions = await prisma.externalEmission.findMany({
+      where: extWhere,
+      orderBy: { captured_at: 'desc' }
+    });
+
+    const llmRows = llmPrompts.map((p: any) => ({
       captured_at: p.captured_at,
-      model: p.model_name,
+      model: p.model,
       llm: p.llm,
       total_tokens: p.total_tokens,
-      co2_grams: p.co2_grams,
-      energy_kwh: p.energy_kwh,
-      water_liters: p.water_liters
+      co2_grams: Number(p.co2_grams),
+      energy_kwh: Number(p.energy_kwh),
+      water_liters: Number(p.water_liters)
     }));
 
-    const extRows = externalEmissions.map((e) => ({
+    const extRows = externalEmissions.map((e: any) => ({
       captured_at: e.captured_at,
       model: e.source,
       llm: e.framework,

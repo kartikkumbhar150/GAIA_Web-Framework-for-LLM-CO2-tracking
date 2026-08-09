@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { parse } from 'csv-parse/sync';
 import jwt from 'jsonwebtoken';
-import connectDB from '@/lib/mongoose';
-import { AWSCarbonFootprint, AWSUploadHistory, AWSCarbonRecommendation } from '@/lib/models/AWSMetrics';
+import prisma from '@/lib/prisma';
 
 interface JWTPayload {
   userId: string;
@@ -182,13 +181,15 @@ async function generateRecommendations(
     });
   }
 
-  // Insert recommendations
+  // Insert recommendations using upsert
   for (const rec of recommendations) {
-    await AWSCarbonRecommendation.updateOne(
-      { user_id: userId, title: rec.title },
-      { $setOnInsert: rec },
-      { upsert: true }
-    );
+    // Check if a recommendation with same title exists for user
+    const existing = await prisma.aWSCarbonRecommendation.findFirst({
+      where: { user_id: userId, title: rec.title }
+    });
+    if (!existing) {
+      await prisma.aWSCarbonRecommendation.create({ data: rec });
+    }
   }
 }
 
@@ -213,15 +214,15 @@ export async function POST(request: NextRequest) {
 
     const fileContent = await file.text();
 
-    await connectDB();
-
-    const uploadRecord = await AWSUploadHistory.create({
-      user_id: userId,
-      file_name: file.name,
-      file_size: file.size,
-      status: 'processing'
+    const uploadRecord = await prisma.aws_upload_history.create({
+      data: {
+        user_id: userId,
+        file_name: file.name,
+        file_size: file.size,
+        status: 'processing'
+      }
     });
-    const uploadId = uploadRecord._id;
+    const uploadId = uploadRecord.id;
 
     let recordsProcessed = 0;
     let recordsFailed = 0;
@@ -256,27 +257,40 @@ export async function POST(request: NextRequest) {
         }
 
         try {
-          await AWSCarbonFootprint.updateOne(
-            {
-              user_id: userId,
-              usage_account_id: record.usage_account_id,
-              product_code: record.product_code,
-              location: record.location,
-              usage_month: usageDate
-            },
-            {
-              $set: {
-                total_mbm_emissions_value: parseFloat(record.total_mbm_emissions_value),
-                total_mbm_emissions_unit: record.total_mbm_emissions_unit || 'mtCO2e',
-                total_lbm_emissions_value: parseFloat(record.total_lbm_emissions_value),
-                total_lbm_emissions_unit: record.total_lbm_emissions_unit || 'mtCO2e',
-                model_version: record.model_version || null,
-                file_name: file.name,
-                updated_at: new Date()
+          // Upsert: update if exists, create if not
+          await prisma.aws_carbon_footprint.upsert({
+            where: {
+              user_id_usage_account_id_product_code_location_usage_month: {
+                user_id: userId,
+                usage_account_id: record.usage_account_id,
+                product_code: record.product_code,
+                location: record.location,
+                usage_month: usageDate
               }
             },
-            { upsert: true }
-          );
+            create: {
+              user_id: userId,
+              usage_account_id: record.usage_account_id,
+              total_mbm_emissions_value: parseFloat(record.total_mbm_emissions_value),
+              total_mbm_emissions_unit: record.total_mbm_emissions_unit || 'mtCO2e',
+              total_lbm_emissions_value: parseFloat(record.total_lbm_emissions_value),
+              total_lbm_emissions_unit: record.total_lbm_emissions_unit || 'mtCO2e',
+              product_code: record.product_code,
+              location: record.location,
+              usage_month: usageDate,
+              model_version: record.model_version || null,
+              file_name: file.name,
+            },
+            update: {
+              total_mbm_emissions_value: parseFloat(record.total_mbm_emissions_value),
+              total_mbm_emissions_unit: record.total_mbm_emissions_unit || 'mtCO2e',
+              total_lbm_emissions_value: parseFloat(record.total_lbm_emissions_value),
+              total_lbm_emissions_unit: record.total_lbm_emissions_unit || 'mtCO2e',
+              model_version: record.model_version || null,
+              file_name: file.name,
+              updated_at: new Date()
+            }
+          });
 
           validRecords.push({
             usage_account_id: record.usage_account_id,
@@ -301,12 +315,16 @@ export async function POST(request: NextRequest) {
         await generateRecommendations(userId, validRecords);
       }
 
-      uploadRecord.status = recordsFailed > 0 ? 'completed_with_errors' : 'completed';
-      uploadRecord.records_processed = recordsProcessed;
-      uploadRecord.records_failed = recordsFailed;
-      uploadRecord.error_message = errors.length > 0 ? errors.slice(0, 10).join('; ') : undefined;
-      uploadRecord.processing_completed_at = new Date();
-      await uploadRecord.save();
+      await prisma.aws_upload_history.update({
+        where: { id: uploadId },
+        data: {
+          status: recordsFailed > 0 ? 'completed_with_errors' : 'completed',
+          records_processed: recordsProcessed,
+          records_failed: recordsFailed,
+          error_message: errors.length > 0 ? errors.slice(0, 10).join('; ') : undefined,
+          processing_completed_at: new Date()
+        }
+      });
 
       return NextResponse.json({
         success: true,
@@ -319,10 +337,14 @@ export async function POST(request: NextRequest) {
         }
       });
     } catch (parseError: any) {
-      uploadRecord.status = 'failed';
-      uploadRecord.error_message = parseError.message;
-      uploadRecord.processing_completed_at = new Date();
-      await uploadRecord.save();
+      await prisma.aws_upload_history.update({
+        where: { id: uploadId },
+        data: {
+          status: 'failed',
+          error_message: parseError.message,
+          processing_completed_at: new Date()
+        }
+      });
 
       return NextResponse.json({ error: `Failed to process CSV: ${parseError.message}` }, { status: 400 });
     }
@@ -344,100 +366,101 @@ export async function GET(request: NextRequest) {
     const timeRange = parseInt(searchParams.get('timeRange') || '6');
     const analysisType = searchParams.get('type') || 'overview';
 
-    await connectDB();
-
     if (analysisType === 'overview') {
       const monthsAgo = new Date();
       monthsAgo.setMonth(monthsAgo.getMonth() - timeRange);
 
-      const footprintQuery = { user_id: userId, usage_month: { $gte: monthsAgo } };
+      // Total aggregation
+      const totalAgg: any[] = await prisma.$queryRaw`
+        SELECT
+          SUM(total_mbm_emissions_value) as total_emissions,
+          MAX(total_mbm_emissions_value) as peak_emissions,
+          MIN(total_mbm_emissions_value) as lowest_emissions,
+          COUNT(DISTINCT usage_month) as total_months
+        FROM aws_carbon_footprint
+        WHERE user_id = ${userId}::uuid AND usage_month >= ${monthsAgo}
+      `;
 
-      const totalAgg = await AWSCarbonFootprint.aggregate([
-        { $match: footprintQuery },
-        { $group: {
-            _id: null,
-            total_emissions: { $sum: "$total_mbm_emissions_value" },
-            peak_emissions: { $max: "$total_mbm_emissions_value" },
-            lowest_emissions: { $min: "$total_mbm_emissions_value" },
-            months: { $addToSet: "$usage_month" }
-        }}
-      ]);
-
-      const totalInfo = totalAgg[0] || { total_emissions: 0, peak_emissions: 0, lowest_emissions: 0, months: [] };
-      const total_months = totalInfo.months.length;
+      const totalInfo = totalAgg[0] || { total_emissions: 0, peak_emissions: 0, lowest_emissions: 0, total_months: 0 };
+      const total_months = Number(totalInfo.total_months);
       const metricsResult = {
         total_months,
-        total_emissions: totalInfo.total_emissions,
-        avg_monthly_emissions: total_months > 0 ? totalInfo.total_emissions / total_months : 0,
-        peak_emissions: totalInfo.peak_emissions,
-        lowest_emissions: totalInfo.lowest_emissions
+        total_emissions: Number(totalInfo.total_emissions || 0),
+        avg_monthly_emissions: total_months > 0 ? Number(totalInfo.total_emissions) / total_months : 0,
+        peak_emissions: Number(totalInfo.peak_emissions || 0),
+        lowest_emissions: Number(totalInfo.lowest_emissions || 0)
       };
 
-      const trendsResult = await AWSCarbonFootprint.aggregate([
-        { $match: footprintQuery },
-        { $group: {
-            _id: "$usage_month",
-            total_mbm_emissions: { $sum: "$total_mbm_emissions_value" },
-            total_lbm_emissions: { $sum: "$total_lbm_emissions_value" },
-            total_records: { $sum: 1 }
-        }},
-        { $sort: { _id: -1 } },
-        { $project: {
-            metric_month: "$_id",
-            total_mbm_emissions: 1,
-            total_lbm_emissions: 1,
-            total_records: 1
-        }}
-      ]);
+      // Trends
+      const trendsResult: any[] = await prisma.$queryRaw`
+        SELECT
+          usage_month as metric_month,
+          SUM(total_mbm_emissions_value) as total_mbm_emissions,
+          SUM(total_lbm_emissions_value) as total_lbm_emissions,
+          COUNT(*)::int as total_records
+        FROM aws_carbon_footprint
+        WHERE user_id = ${userId}::uuid AND usage_month >= ${monthsAgo}
+        GROUP BY usage_month
+        ORDER BY usage_month DESC
+      `;
 
-      const servicesResult = await AWSCarbonFootprint.aggregate([
-        { $match: footprintQuery },
-        { $group: {
-            _id: "$product_code",
-            total_emissions: { $sum: "$total_mbm_emissions_value" },
-            record_count: { $sum: 1 },
-            avg_emissions: { $avg: "$total_mbm_emissions_value" }
-        }},
-        { $sort: { total_emissions: -1 } },
-        { $limit: 10 },
-        { $project: {
-            product_code: "$_id",
-            total_emissions: 1,
-            record_count: 1,
-            avg_emissions: 1
-        }}
-      ]);
+      // Top services
+      const servicesResult: any[] = await prisma.$queryRaw`
+        SELECT
+          product_code,
+          SUM(total_mbm_emissions_value) as total_emissions,
+          COUNT(*)::int as record_count,
+          AVG(total_mbm_emissions_value) as avg_emissions
+        FROM aws_carbon_footprint
+        WHERE user_id = ${userId}::uuid AND usage_month >= ${monthsAgo}
+        GROUP BY product_code
+        ORDER BY total_emissions DESC
+        LIMIT 10
+      `;
 
-      const regionsResult = await AWSCarbonFootprint.aggregate([
-        { $match: footprintQuery },
-        { $group: {
-            _id: "$location",
-            total_emissions: { $sum: "$total_mbm_emissions_value" },
-            record_count: { $sum: 1 },
-            avg_emissions: { $avg: "$total_mbm_emissions_value" }
-        }},
-        { $sort: { total_emissions: -1 } },
-        { $limit: 10 },
-        { $project: {
-            location: "$_id",
-            total_emissions: 1,
-            record_count: 1,
-            avg_emissions: 1
-        }}
-      ]);
+      // Top regions
+      const regionsResult: any[] = await prisma.$queryRaw`
+        SELECT
+          location,
+          SUM(total_mbm_emissions_value) as total_emissions,
+          COUNT(*)::int as record_count,
+          AVG(total_mbm_emissions_value) as avg_emissions
+        FROM aws_carbon_footprint
+        WHERE user_id = ${userId}::uuid AND usage_month >= ${monthsAgo}
+        GROUP BY location
+        ORDER BY total_emissions DESC
+        LIMIT 10
+      `;
 
-      const recommendationsResult = await AWSCarbonRecommendation.find({
-        user_id: userId,
-        status: 'active'
-      }).sort({ potential_co2_reduction: -1 }).limit(10).lean();
+      // Recommendations
+      const recommendationsResult = await prisma.aWSCarbonRecommendation.findMany({
+        where: { user_id: userId, status: 'active' },
+        orderBy: { potential_co2_reduction: 'desc' },
+        take: 10
+      });
 
       return NextResponse.json({
         success: true,
         data: {
           metrics: metricsResult,
-          trends: trendsResult,
-          topServices: servicesResult,
-          topRegions: regionsResult,
+          trends: trendsResult.map((t: any) => ({
+            metric_month: t.metric_month,
+            total_mbm_emissions: Number(t.total_mbm_emissions),
+            total_lbm_emissions: Number(t.total_lbm_emissions),
+            total_records: t.total_records
+          })),
+          topServices: servicesResult.map((s: any) => ({
+            product_code: s.product_code,
+            total_emissions: Number(s.total_emissions),
+            record_count: s.record_count,
+            avg_emissions: Number(s.avg_emissions)
+          })),
+          topRegions: regionsResult.map((r: any) => ({
+            location: r.location,
+            total_emissions: Number(r.total_emissions),
+            record_count: r.record_count,
+            avg_emissions: Number(r.avg_emissions)
+          })),
           recommendations: recommendationsResult
         }
       });
@@ -462,18 +485,20 @@ export async function DELETE(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const uploadId = searchParams.get('uploadId');
 
-    await connectDB();
-
     if (uploadId) {
-      const upload = await AWSUploadHistory.findOne({ _id: uploadId, user_id: userId });
+      const upload = await prisma.aws_upload_history.findFirst({
+        where: { id: uploadId, user_id: userId }
+      });
       if (upload) {
-        await AWSCarbonFootprint.deleteMany({ user_id: userId, file_name: upload.file_name });
-        await upload.deleteOne();
+        await prisma.aws_carbon_footprint.deleteMany({
+          where: { user_id: userId, file_name: upload.file_name }
+        });
+        await prisma.aws_upload_history.delete({ where: { id: uploadId } });
       }
     } else {
-      await AWSCarbonFootprint.deleteMany({ user_id: userId });
-      await AWSCarbonRecommendation.deleteMany({ user_id: userId });
-      await AWSUploadHistory.deleteMany({ user_id: userId });
+      await prisma.aws_carbon_footprint.deleteMany({ where: { user_id: userId } });
+      await prisma.aWSCarbonRecommendation.deleteMany({ where: { user_id: userId } });
+      await prisma.aws_upload_history.deleteMany({ where: { user_id: userId } });
     }
 
     return NextResponse.json({ success: true, message: 'Data deleted successfully' });

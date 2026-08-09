@@ -22,7 +22,7 @@ export default function OAuthCallback() {
 
     (async () => {
       try {
-        const response = await fetch("/api/auth/oauth-jwt", {
+        const response = await fetch("/api/oauth-jwt", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email, name }), // Include name
