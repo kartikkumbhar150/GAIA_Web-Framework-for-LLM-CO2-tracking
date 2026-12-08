@@ -1,28 +1,28 @@
 "use client";
-// ─────────────────────────────────────────────────────────────
-// GAIA Dashboard — Enhanced with AWS Carbon Analytics
-// Color theme: white & emerald green
-// ─────────────────────────────────────────────────────────────
 
 import {
-  Leaf, LayoutDashboard, FileText, Settings, TrendingUp, Zap,
-  TrendingDown, Target, LogOut, Sparkles, Cloud, AlertTriangle,
-  Lightbulb, ArrowRight, Server, Activity, Flame, ChevronRight,
-  BarChart2, RefreshCw, CheckCircle, XCircle, Info, Cpu, Droplets,
-  Globe, MapPin, Box, Layers, Loader2
+  Leaf,
+  RefreshCw,
+  ChevronRight,
+  ChevronDown,
+  AlertTriangle,
+  CheckCircle2,
 } from "lucide-react";
 import {
-  LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer, Legend, PieChart, Pie, Cell,
-  AreaChart, Area, RadarChart, PolarGrid, PolarAngleAxis,
-  PolarRadiusAxis, Radar, ComposedChart
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
 } from "recharts";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useCallback } from "react";
-
-// ─── Types ────────────────────────────────────────────────────
-
-interface User { name: string; email: string }
+import { AppShell, AppShellUser } from "@/components/AppShell";
 
 interface Summary {
   total_prompts: number;
@@ -50,14 +50,19 @@ interface TSSPoint {
 }
 
 interface ModelRow {
-  model: string; llm: string;
+  model: string;
+  llm: string;
   usage_count: number;
   total_co2_grams: number;
   avg_co2_per_prompt: number;
   efficiency_score: number;
 }
 
-interface HourlyPoint { hour: number; prompts: number; avg_co2: number }
+interface HourlyPoint {
+  hour: number;
+  prompts: number;
+  avg_co2: number;
+}
 
 interface Recommendation {
   id: string;
@@ -75,10 +80,14 @@ interface AnalyticsData {
   timeSeries: TSSPoint[];
   modelBreakdown: ModelRow[];
   hourlyPattern: HourlyPoint[];
-  cloudBreakdown: { provider: string; region: string; usage_count: number; total_co2_grams: number }[];
+  cloudBreakdown: {
+    provider: string;
+    region: string;
+    usage_count: number;
+    total_co2_grams: number;
+  }[];
 }
 
-// AWS Types
 interface AWSMetrics {
   total_months: number;
   total_emissions: number;
@@ -130,24 +139,19 @@ interface AWSAnalytics {
   recommendations: AWSRecommendation[];
 }
 
-// ─── Constants ────────────────────────────────────────────────
-
-const PALETTE = ["#10b981","#3b82f6","#8b5cf6","#f59e0b","#ef4444","#06b6d4","#ec4899","#84cc16"];
 const REFRESH_MS = 30_000;
 
-// ─── Helpers ──────────────────────────────────────────────────
-
-const fmt = (n: number, d = 0) => n.toLocaleString("en-IN", { maximumFractionDigits: d });
-const fmtCO2 = (g: number) => g >= 1000 ? `${(g/1000).toFixed(2)}kg` : `${g.toFixed(2)}g`;
-const fmtMT = (mt: any) => {
+const fmt = (n: number, d = 0) =>
+  n.toLocaleString("en-US", { maximumFractionDigits: d });
+const fmtCO2 = (g: number) =>
+  g >= 1000 ? `${(g / 1000).toFixed(2)} kg CO₂` : `${g.toFixed(2)} g CO₂`;
+const fmtMT = (mt: unknown) => {
   const value = Number(mt);
-  if (isNaN(value)) return "0.000 MT";
-  return `${value.toFixed(3)} MT`;
+  if (Number.isNaN(value)) return "0.000 mtCO₂e";
+  return `${value.toFixed(3)} mtCO₂e`;
 };
-
 const pct = (n: number) => `${n.toFixed(1)}%`;
 
-// Derive recommendations from analytics data
 function deriveRecommendations(data: AnalyticsData): Recommendation[] {
   const recs: Recommendation[] = [];
   const s = data.summary;
@@ -156,26 +160,28 @@ function deriveRecommendations(data: AnalyticsData): Recommendation[] {
     recs.push({
       id: "rec-cache",
       priority: "high",
-      category: "Prompt Caching",
-      title: "Enable Prompt Caching",
-      description: `Your cache hit rate is only ${pct(s.cache_efficiency)}. Caching repeated system prompts reduces CO₂ by up to 80%.`,
+      category: "Prompt caching",
+      title: "Enable prompt caching",
+      description: `Your cache hit rate is ${pct(s.cache_efficiency)}. Caching repeated system prompts cuts redundant token processing.`,
       impact: `~${fmtCO2(s.total_co2_grams * 0.3)} potential savings`,
-      action: "Use the 'cache_control' parameter on static system prompts.",
+      action: "Pass cache_control on static system prompts and shared context.",
       saving_pct: 30,
     });
   }
 
-  const sorted = [...data.modelBreakdown].sort((a, b) => b.avg_co2_per_prompt - a.avg_co2_per_prompt);
+  const sorted = [...data.modelBreakdown].sort(
+    (a, b) => b.avg_co2_per_prompt - a.avg_co2_per_prompt
+  );
   const heaviest = sorted[0];
   if (heaviest && heaviest.avg_co2_per_prompt > 0.5) {
     recs.push({
       id: "rec-model",
       priority: "high",
-      category: "Model Selection",
-      title: `Replace ${heaviest.model} with a lighter model`,
-      description: `${heaviest.model} averages ${fmtCO2(heaviest.avg_co2_per_prompt)} per prompt. Switching to a smaller model for simple tasks can cut emissions significantly.`,
-      impact: `Up to ${fmtCO2(heaviest.total_co2_grams * 0.5)} savings`,
-      action: "Route classification/summarisation tasks to GPT-4o-mini or Haiku.",
+      category: "Model selection",
+      title: `Route simple tasks away from ${heaviest.model}`,
+      description: `${heaviest.model} averages ${fmtCO2(heaviest.avg_co2_per_prompt)} per prompt. Smaller models handle classification and extraction with lower energy use.`,
+      impact: `Up to ${fmtCO2(heaviest.total_co2_grams * 0.5)} potential savings`,
+      action: "Route classification and summarization calls to gpt-4o-mini or claude-3-haiku.",
       saving_pct: 50,
     });
   }
@@ -189,10 +195,10 @@ function deriveRecommendations(data: AnalyticsData): Recommendation[] {
       id: "rec-timing",
       priority: "medium",
       category: "Scheduling",
-      title: `Shift batch jobs away from peak hour (${peakHour.hour}:00)`,
-      description: `Grid carbon intensity is highest around ${peakHour.hour}:00. Running non-urgent batch workloads at night (22:00–06:00) reduces lifecycle emissions.`,
-      impact: "10–20% lower effective CO₂ per token",
-      action: "Use a job scheduler (cron / BullMQ) to defer batch inference.",
+      title: `Shift batch jobs away from ${String(peakHour.hour).padStart(2, "0")}:00`,
+      description: `Average emissions peak around ${String(peakHour.hour).padStart(2, "0")}:00. Deferring non-urgent batch runs to off-peak hours reduces grid intensity impact.`,
+      impact: "10–20% lower CO₂ per token",
+      action: "Schedule non-interactive batch inference between 22:00 and 06:00.",
       saving_pct: 15,
     });
   }
@@ -201,25 +207,25 @@ function deriveRecommendations(data: AnalyticsData): Recommendation[] {
     recs.push({
       id: "rec-tokens",
       priority: "medium",
-      category: "Prompt Engineering",
-      title: "Reduce average token count per prompt",
-      description: `Your average prompt uses ${fmt(s.avg_tokens_per_prompt)} tokens. Trimming verbose system prompts and few-shot examples directly lowers energy per call.`,
+      category: "Prompt length",
+      title: "Trim average token count per prompt",
+      description: `Prompts average ${fmt(s.avg_tokens_per_prompt)} tokens. Shorter context windows directly lower energy per request.`,
       impact: `~${fmtCO2(s.total_co2_grams * 0.15)} potential savings`,
-      action: "Audit system prompts > 500 tokens. Use dynamic context injection.",
+      action: "Audit system prompts over 500 tokens and retrieve only top-k relevant chunks.",
       saving_pct: 15,
     });
   }
 
-  const highCarbonRegions = data.cloudBreakdown.filter(c => c.total_co2_grams > 0);
-  if (highCarbonRegions.length > 0) {
+  if (data.cloudBreakdown.some((c) => c.total_co2_grams > 0)) {
     recs.push({
       id: "rec-region",
       priority: "low",
-      category: "Infrastructure",
-      title: "Migrate to a lower-carbon cloud region",
-      description: "Running inference in EU/US-West regions (solar/wind heavy) can halve grid carbon intensity compared to coal-heavy regions.",
-      impact: "30–60% CO₂ reduction with zero code change",
-      action: "Evaluate latency vs. carbon tradeoff; consider eu-west-1 or us-west-2.",
+      category: "Regions",
+      title: "Prefer lower-carbon cloud regions",
+      description:
+        "Running inference in lower-carbon grids (such as eu-west-1 or us-west-2) reduces emissions compared with coal-heavy regions.",
+      impact: "30–60% CO₂ reduction",
+      action: "Benchmark latency in eu-west-1 or us-west-2 for non-regional workloads.",
       saving_pct: 40,
     });
   }
@@ -228,11 +234,11 @@ function deriveRecommendations(data: AnalyticsData): Recommendation[] {
     recs.push({
       id: "rec-water",
       priority: "low",
-      category: "Water Footprint",
-      title: "Reduce data-centre water consumption",
-      description: `Your workloads have consumed ~${s.total_water_liters.toFixed(1)}L of water for cooling. Providers with high Water Usage Effectiveness (WUE) like Google Cloud (0.7 WUE) outperform average.`,
-      impact: "Choose providers with published low-WUE data centres",
-      action: "Prefer Google Cloud us-central1 or Azure westus3 for sustainability.",
+      category: "Water usage",
+      title: "Reduce data-center water consumption",
+      description: `Workloads have used an estimated ${s.total_water_liters.toFixed(1)} L of cooling water.`,
+      impact: "Lower cooling footprint",
+      action: "Select regions with published low Water Usage Effectiveness (WUE).",
       saving_pct: 20,
     });
   }
@@ -240,28 +246,52 @@ function deriveRecommendations(data: AnalyticsData): Recommendation[] {
   return recs.slice(0, 5);
 }
 
-// ─── Custom Tooltip ───────────────────────────────────────────
+function PriorityBadge({ priority }: { priority: string }) {
+  const styles =
+    priority === "high"
+      ? "bg-red-50 text-red-700 border-red-200"
+      : priority === "medium"
+        ? "bg-amber-50 text-amber-700 border-amber-200"
+        : "bg-slate-100 text-slate-700 border-slate-200";
+  const label =
+    priority === "high" ? "High" : priority === "medium" ? "Medium" : "Low";
+  return (
+    <span
+      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium ${styles}`}
+    >
+      {label}
+    </span>
+  );
+}
 
-const GreenTooltip = ({ active, payload, label }: any) => {
+const ChartTooltip = ({
+  active,
+  payload,
+  label,
+}: {
+  active?: boolean;
+  payload?: Array<{ name?: string; value?: unknown; color?: string }>;
+  label?: string;
+}) => {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-white border border-emerald-100 shadow-lg rounded-xl px-4 py-3 text-sm">
-      <p className="font-semibold text-gray-700 mb-1">{label}</p>
-      {payload.map((p: any, i: number) => (
-        <p key={i} style={{ color: p.color }} className="flex items-center gap-1">
-          <span className="w-2 h-2 rounded-full inline-block" style={{ background: p.color }} />
-          {p.name}: <span className="font-bold ml-1">{typeof p.value === 'number' ? p.value.toFixed(3) : p.value}</span>
+    <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900">
+      <p className="mb-1 font-medium text-slate-700">{label}</p>
+      {payload.map((entry, idx) => (
+        <p key={idx} className="text-slate-600">
+          {entry.name}:{" "}
+          <span className="font-semibold text-slate-900">
+            {typeof entry.value === "number" ? entry.value.toFixed(3) : String(entry.value ?? "")}
+          </span>
         </p>
       ))}
     </div>
   );
 };
 
-// ─── Main Component ───────────────────────────────────────────
-
 export default function Dashboard() {
   const router = useRouter();
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AppShellUser | null>(null);
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [awsData, setAwsData] = useState<AWSAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -270,7 +300,8 @@ export default function Dashboard() {
   const [awsTimeRange, setAwsTimeRange] = useState("6");
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [recOpen, setRecOpen] = useState<string | null>(null);
-  const [showAWS, setShowAWS] = useState(true);
+  const [showTrendTable, setShowTrendTable] = useState(false);
+  const [showAwsTrendTable, setShowAwsTrendTable] = useState(false);
 
   const fetchAll = useCallback(async () => {
     try {
@@ -278,13 +309,16 @@ export default function Dashboard() {
         fetch("/api/dashboard"),
         fetch(`/api/analytics?timeRange=${timeRange}&groupBy=day`),
       ]);
-      if (uRes.ok) { const u = await uRes.json(); if (!u.error) setUser(u); }
+      if (uRes.ok) {
+        const u = await uRes.json();
+        if (!u.error) setUser(u);
+      }
       if (aRes.ok) {
         const a = await aRes.json();
         if (a.success && a.data) setData(a.data);
       }
     } catch (e) {
-      console.error("fetch error", e);
+      console.error("Failed to fetch dashboard analytics:", e);
     } finally {
       setLoading(false);
       setLastRefresh(new Date());
@@ -297,19 +331,23 @@ export default function Dashboard() {
       const res = await fetch(`/api/aws-tracker?type=overview&timeRange=${awsTimeRange}`);
       if (res.ok) {
         const result = await res.json();
-        if (result.success) {
-          setAwsData(result.data);
-        }
+        if (result.success) setAwsData(result.data);
       }
     } catch (e) {
-      console.error("AWS fetch error", e);
+      console.error("Failed to fetch AWS analytics:", e);
     } finally {
       setAwsLoading(false);
     }
   }, [awsTimeRange]);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
-  useEffect(() => { fetchAWSData(); }, [fetchAWSData]);
+  useEffect(() => {
+    fetchAll();
+  }, [fetchAll]);
+
+  useEffect(() => {
+    fetchAWSData();
+  }, [fetchAWSData]);
+
   useEffect(() => {
     const t = setInterval(fetchAll, REFRESH_MS);
     return () => clearInterval(t);
@@ -322,255 +360,585 @@ export default function Dashboard() {
 
   const s = data?.summary;
   const recs = data ? deriveRecommendations(data) : [];
+  const hasAWSData = Boolean(awsData && awsData.metrics && awsData.metrics.total_emissions > 0);
 
-  const priorityColor = (p: string) =>
-    p === "high" ? "text-red-600 bg-red-50 border-red-200"
-    : p === "medium" ? "text-amber-600 bg-amber-50 border-amber-200"
-    : "text-blue-600 bg-blue-50 border-blue-200";
+  const sidebarNote = s ? (
+    <div className="flex items-center gap-2">
+      {s.pending_calculations > 0 ? (
+        <>
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+          <span className="text-amber-700">{s.pending_calculations} prompts queued</span>
+        </>
+      ) : (
+        <>
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-green-700" aria-hidden="true" />
+          <span>CO₂ worker active</span>
+        </>
+      )}
+    </div>
+  ) : null;
 
-  const priorityDot = (p: string) =>
-    p === "high" ? "bg-red-500" : p === "medium" ? "bg-amber-500" : "bg-blue-500";
-
-  if (loading) return (
-    <div className="flex h-screen items-center justify-center bg-green-50">
-      <div className="text-center">
-        <div className="w-14 h-14 border-4 border-green-500 border-t-transparent rounded-full animate-spin mx-auto" />
-        <p className="mt-4 text-gray-500 font-medium">Loading GAIA...</p>
+  const headerActions = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="inline-flex rounded-md border border-slate-300 bg-white" role="group" aria-label="Time range">
+        {["7d", "30d", "90d"].map((r, idx) => (
+          <button
+            key={r}
+            type="button"
+            onClick={() => setTimeRange(r)}
+            aria-pressed={timeRange === r}
+            className={`px-3 py-1.5 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 ${
+              idx > 0 ? "border-l border-slate-300" : ""
+            } ${
+              timeRange === r
+                ? "bg-slate-100 text-slate-900"
+                : "bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            }`}
+          >
+            {r}
+          </button>
+        ))}
       </div>
+      <button
+        type="button"
+        onClick={fetchAll}
+        className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+      >
+        <RefreshCw className="h-4 w-4 text-slate-500" aria-hidden="true" />
+        <span>Refresh</span>
+      </button>
     </div>
   );
 
-  // Has AWS data?
-  const hasAWSData = awsData && awsData.metrics && awsData.metrics.total_emissions > 0;
+  if (loading) {
+    return (
+      <AppShell
+        user={user}
+        onSignOut={handleSignOut}
+        title="Dashboard"
+        description="LLM usage, emissions, and cloud footprint overview."
+      >
+        <p className="text-sm text-slate-600">Loading dashboard…</p>
+      </AppShell>
+    );
+  }
+
+  const sustainabilityScores = s
+    ? [
+        { metric: "Cache hit rate", value: `${s.cache_efficiency.toFixed(1)}%` },
+        { metric: "Overall efficiency", value: `${s.efficiency_score}%` },
+        { metric: "Average CO₂ per prompt", value: fmtCO2(s.avg_co2_per_prompt) },
+        { metric: "Average prompt length", value: `${fmt(s.avg_tokens_per_prompt)} tokens` },
+        { metric: "Cooling water used", value: `${s.total_water_liters.toFixed(2)} L` },
+      ]
+    : [];
 
   return (
-    <div className="flex h-screen bg-green-50/30 overflow-hidden font-sans">
-
-      {/* ── Sidebar ── */}
-      <aside className="w-60 bg-white border-r border-green-100 flex flex-col shrink-0">
-        <div className="p-5 border-b border-green-100">
-          <div className="flex items-center gap-2">
-            <div className="size-9 bg-gradient-to-br from-green-500 to-emerald-600 rounded-xl flex items-center justify-center shadow-md">
-              <Leaf className="size-5 text-white" />
-            </div>
-            <span className="text-xl font-bold text-gradient tracking-tight">GAIA</span>
+    <AppShell
+      user={user}
+      onSignOut={handleSignOut}
+      title="Dashboard"
+      description={
+        lastRefresh
+          ? `LLM usage, emissions, and cloud footprint overview. Updated ${lastRefresh.toLocaleTimeString()}.`
+          : "LLM usage, emissions, and cloud footprint overview."
+      }
+      actions={headerActions}
+      sidebarNote={sidebarNote}
+    >
+      {!s || s.total_prompts === 0 ? (
+        <section className="rounded-lg border border-slate-200 bg-white p-8">
+          <h2 className="text-lg font-semibold tracking-tight text-slate-900">No tracked usage yet</h2>
+          <p className="mt-1 max-w-xl text-sm text-slate-600">
+            Prompt counts, model emissions, and efficiency metrics appear here once a project records LLM or SDK usage.
+          </p>
+          <div className="mt-4">
+            <Link
+              href="/projects"
+              className="inline-flex items-center justify-center rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+            >
+              Open projects
+            </Link>
           </div>
-          <p className="text-xs text-green-600 font-medium mt-1 ml-0.5">AI Carbon Intelligence</p>
-        </div>
+        </section>
+      ) : (
+        <>
+          {/* LLM Overview KPIs */}
+          <section aria-labelledby="llm-overview-heading" className="space-y-4">
+            <h2 id="llm-overview-heading" className="text-lg font-semibold tracking-tight text-slate-900">
+              LLM usage ({timeRange})
+            </h2>
+            <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-md border border-slate-200 bg-white p-4">
+                <dt className="text-xs text-slate-500">Total prompts</dt>
+                <dd className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+                  {fmt(s.total_prompts)}
+                </dd>
+                <p className="mt-1 text-xs text-slate-500">{fmt(s.total_tokens)} tokens total</p>
+              </div>
+              <div className="rounded-md border border-slate-200 bg-white p-4">
+                <dt className="text-xs text-slate-500">CO₂ emitted</dt>
+                <dd className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+                  {s.total_co2_kg.toFixed(3)} kg CO₂
+                </dd>
+                <p className="mt-1 text-xs text-slate-500">
+                  {fmtCO2(s.avg_co2_per_prompt)} average per prompt
+                </p>
+              </div>
+              <div className="rounded-md border border-slate-200 bg-white p-4">
+                <dt className="text-xs text-slate-500">Tokens saved by caching</dt>
+                <dd className="mt-1 text-2xl font-semibold tracking-tight text-green-700">
+                  {fmt(s.tokens_saved)} tokens
+                </dd>
+                <p className="mt-1 text-xs text-slate-500">{pct(s.cache_efficiency)} cache hit rate</p>
+              </div>
+              <div className="rounded-md border border-slate-200 bg-white p-4">
+                <dt className="text-xs text-slate-500">Efficiency score</dt>
+                <dd className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+                  {s.efficiency_score}%
+                </dd>
+                <p className="mt-1 text-xs text-slate-500">{s.unique_models_used} models tracked</p>
+              </div>
+            </dl>
+          </section>
 
-        <nav className="flex-1 p-3 space-y-0.5">
-          {[
-            { href: "/dashboard", icon: LayoutDashboard, label: "Dashboard", active: true },
-            { href: "/projects", icon: Layers, label: "Projects" },
-            { href: "/aws-tracker", icon: Cloud, label: "AWS Analyzer" },
-            { href: "/suggestions", icon: Sparkles, label: "AI Suggestions" },
-            { href: "#", icon: Settings, label: "Settings" },
-          ].map(({ href, icon: Icon, label, active }) => (
-            <a key={label} href={href}
-              className={`sidebar-link flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                active
-                  ? "sidebar-link-active bg-green-50 text-green-700"
-                  : "text-gray-500 hover:bg-green-50/50 hover:text-gray-800"
-              }`}>
-              <Icon className="size-4" />
-              {label}
-            </a>
-          ))}
-        </nav>
+          {/* Daily Trend Chart + Table Equivalent & Summary Metrics */}
+          <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <div className="rounded-lg border border-slate-200 bg-white p-6 lg:col-span-2">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-semibold tracking-tight text-slate-900">
+                    Daily CO₂ emissions
+                  </h3>
+                  <p className="text-xs text-slate-500">Grams of CO₂ emitted per day (g CO₂)</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTrendTable((v) => !v)}
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+                >
+                  {showTrendTable ? "Show chart" : "Show table"}
+                </button>
+              </div>
 
-        {s && (
-          <div className="mx-3 mb-2 px-3 py-2 bg-gray-50 rounded-lg border border-gray-100">
-            <div className="flex items-center gap-2 text-xs">
-              {s.pending_calculations > 0 ? (
-                <>
-                  <div className="size-2 bg-amber-400 rounded-full animate-pulse" />
-                  <span className="text-amber-600 font-medium">{s.pending_calculations} rows queued</span>
-                </>
+              {showTrendTable ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                        <th className="px-3 py-2 text-left font-medium">Date</th>
+                        <th className="px-3 py-2 text-right font-medium">Prompts</th>
+                        <th className="px-3 py-2 text-right font-medium">Tokens</th>
+                        <th className="px-3 py-2 text-right font-medium">CO₂ (g CO₂)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {data!.timeSeries.map((pt) => (
+                        <tr key={pt.date}>
+                          <td className="px-3 py-2 text-slate-900">{pt.date}</td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-700">
+                            {fmt(pt.prompts)}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-700">
+                            {fmt(pt.tokens)}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums font-medium text-slate-900">
+                            {pt.co2_grams.toFixed(2)} g CO₂
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               ) : (
-                <>
-                  <CheckCircle className="size-3 text-emerald-500" />
-                  <span className="text-emerald-600 font-medium">CO₂ worker active</span>
-                </>
+                <div className="h-60 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={data!.timeSeries}>
+                      <CartesianGrid stroke="#e2e8f0" vertical={false} />
+                      <XAxis
+                        dataKey="date"
+                        tick={{ fontSize: 11, fill: "#64748b" }}
+                        tickFormatter={(v) => String(v).slice(5)}
+                        axisLine={{ stroke: "#e2e8f0" }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tick={{ fontSize: 11, fill: "#64748b" }}
+                        axisLine={false}
+                        tickLine={false}
+                        unit=" g"
+                      />
+                      <Tooltip content={<ChartTooltip />} />
+                      <Bar
+                        dataKey="co2_grams"
+                        name="Emissions (g CO₂)"
+                        fill="#16a34a"
+                        radius={[3, 3, 0, 0]}
+                        isAnimationActive={false}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               )}
             </div>
-          </div>
-        )}
 
-        <div className="p-3 border-t border-green-100">
-          <div className="flex items-center gap-2 mb-3">
-            <div className="size-8 bg-green-100 rounded-full flex items-center justify-center text-green-700 font-bold text-sm">
-              {user?.name?.charAt(0).toUpperCase() ?? "U"}
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-gray-900 truncate">{user?.name ?? "..."}</p>
-              <p className="text-xs text-gray-400 truncate">{user?.email ?? ""}</p>
-            </div>
-          </div>
-          <button onClick={handleSignOut}
-            className="w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">
-            <LogOut className="size-3" /> Sign Out
-          </button>
-        </div>
-      </aside>
-
-      {/* ── Main ── */}
-      <main className="flex-1 overflow-auto">
-        <div className="p-7 max-w-[1340px] mx-auto space-y-7">
-
-          {/* Header */}
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
-              <p className="text-sm text-gray-500 mt-0.5">
-                Track and optimise your AI sustainability impact
-                {lastRefresh && (
-                  <span className="ml-2 text-xs text-gray-400">
-                    · refreshed {lastRefresh.toLocaleTimeString()}
-                  </span>
-                )}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button onClick={fetchAll}
-                className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all">
-                <RefreshCw className="size-4" />
-              </button>
-              {["7d","30d","90d"].map(r => (
-                <button key={r} onClick={() => setTimeRange(r)}
-                  className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                    timeRange === r
-                      ? "bg-emerald-600 text-white shadow-sm"
-                      : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
-                  }`}>
-                  {r}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {!s || s.total_prompts === 0 ? (
-            <div className="bg-white rounded-2xl border-2 border-dashed border-emerald-200 p-16 text-center">
-              <Activity className="w-14 h-14 text-emerald-300 mx-auto mb-4" />
-              <h3 className="text-lg font-semibold text-gray-700">No data yet</h3>
-              <p className="text-sm text-gray-400 mt-1">
-                Insert rows into <code className="bg-gray-100 px-1 rounded">llmprompts</code> — the background worker will calculate CO₂ automatically.
-              </p>
-            </div>
-          ) : (
-            <>
-              {/* ── LLM Analytics Section ── */}
-              <div className="space-y-7">
-                <div className="flex items-center gap-2">
-                  <div className="size-8 bg-purple-100 rounded-lg flex items-center justify-center">
-                    <Cpu className="size-4 text-purple-600" />
-                  </div>
-                  <h2 className="text-lg font-bold text-gray-900">LLM Usage Analytics</h2>
+            {/* Efficiency & Resource Summary (table equivalent) */}
+            <div className="rounded-lg border border-slate-200 bg-white p-6">
+              <h3 className="text-base font-semibold tracking-tight text-slate-900">
+                Resource summary
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">Energy, water, and efficiency metrics</p>
+              <dl className="mt-4 divide-y divide-slate-200 text-sm">
+                <div className="flex items-center justify-between py-2.5">
+                  <dt className="text-slate-600">Energy used</dt>
+                  <dd className="font-medium tabular-nums text-slate-900">
+                    {s.total_energy_kwh.toFixed(4)} kWh
+                  </dd>
                 </div>
+                {sustainabilityScores.map((row) => (
+                  <div key={row.metric} className="flex items-center justify-between py-2.5">
+                    <dt className="text-slate-600">{row.metric}</dt>
+                    <dd className="font-medium tabular-nums text-slate-900">{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          </section>
 
-                {/* KPI Row */}
-                <div className="grid grid-cols-4 gap-4">
-                  {[
-                    { icon: Activity,     color: "blue",   label: "Total Prompts",       value: fmt(s.total_prompts),              badge: "All time" },
-                    { icon: Zap,          color: "emerald", label: "Tokens Saved",         value: `${(s.tokens_saved/1000).toFixed(1)}K`, badge: `${pct(s.cache_efficiency)} cached` },
-                    { icon: TrendingDown, color: "green",  label: "CO₂ Emitted",          value: `${s.total_co2_kg.toFixed(3)}kg`, badge: `${fmtCO2(s.avg_co2_per_prompt)}/prompt` },
-                    { icon: Target,       color: "purple", label: "Efficiency Score",     value: `${s.efficiency_score}%`,          badge: `${s.unique_models_used} models` },
-                  ].map(({ icon: Icon, color, label, value, badge }) => (
-                    <div key={label} className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className={`size-9 bg-${color}-50 rounded-xl flex items-center justify-center`}>
-                          <Icon className={`size-4 text-${color}-600`} />
-                        </div>
-                        <span className={`text-xs font-medium px-2 py-0.5 rounded-full bg-${color}-50 text-${color}-700`}>
-                          {badge}
-                        </span>
-                      </div>
-                      <div className="text-2xl font-bold text-gray-900 tracking-tight">{value}</div>
-                      <div className="text-xs text-gray-500 mt-0.5">{label}</div>
-                    </div>
+          {/* Model Breakdown Table */}
+          <section className="rounded-lg border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 px-6 py-4">
+              <h3 className="text-base font-semibold tracking-tight text-slate-900">
+                Model breakdown
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Prompt volume and carbon footprint by model
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                    <th className="px-6 py-3 text-left font-medium">Model</th>
+                    <th className="px-6 py-3 text-left font-medium">Provider</th>
+                    <th className="px-6 py-3 text-right font-medium">Prompts</th>
+                    <th className="px-6 py-3 text-right font-medium">Avg CO₂ / prompt</th>
+                    <th className="px-6 py-3 text-right font-medium">Total CO₂</th>
+                    <th className="px-6 py-3 text-right font-medium">Score</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {data!.modelBreakdown.slice(0, 10).map((m, i) => (
+                    <tr key={`${m.model}-${i}`} className="hover:bg-slate-50">
+                      <td className="px-6 py-3 font-medium text-slate-900">{m.model}</td>
+                      <td className="px-6 py-3 capitalize text-slate-600">{m.llm}</td>
+                      <td className="px-6 py-3 text-right tabular-nums text-slate-700">
+                        {fmt(m.usage_count)}
+                      </td>
+                      <td className="px-6 py-3 text-right tabular-nums text-slate-700">
+                        {fmtCO2(m.avg_co2_per_prompt)}
+                      </td>
+                      <td className="px-6 py-3 text-right tabular-nums font-medium text-slate-900">
+                        {fmtCO2(m.total_co2_grams)}
+                      </td>
+                      <td className="px-6 py-3 text-right tabular-nums text-green-700 font-medium">
+                        {m.efficiency_score}%
+                      </td>
+                    </tr>
                   ))}
-                </div>
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-                {/* Charts Row */}
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="col-span-2 bg-white rounded-2xl p-6 border border-gray-100 shadow-sm">
-                    <div className="mb-5">
-                      <h3 className="text-sm font-semibold text-gray-900">CO₂ Emissions Trend</h3>
-                      <p className="text-xs text-gray-400">Daily carbon footprint (grams)</p>
+          {/* Recommendations */}
+          <section className="rounded-lg border border-slate-200 bg-white">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+              <div>
+                <h3 className="text-base font-semibold tracking-tight text-slate-900">
+                  Recommendations
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Actions derived from your recent LLM usage
+                </p>
+              </div>
+              <span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                {recs.length} {recs.length === 1 ? "item" : "items"}
+              </span>
+            </div>
+
+            {recs.length === 0 ? (
+              <p className="px-6 py-6 text-sm text-slate-600">
+                No urgent optimization actions found for this time window.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-200">
+                {recs.map((rec) => {
+                  const open = recOpen === rec.id;
+                  return (
+                    <div key={rec.id}>
+                      <button
+                        type="button"
+                        onClick={() => setRecOpen(open ? null : rec.id)}
+                        aria-expanded={open}
+                        className="flex w-full items-center gap-3 px-6 py-4 text-left hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+                      >
+                        <PriorityBadge priority={rec.priority} />
+                        <span className="hidden w-32 shrink-0 truncate text-xs text-slate-500 sm:inline">
+                          {rec.category}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-900">
+                          {rec.title}
+                        </span>
+                        <span className="shrink-0 text-xs font-medium text-green-700">
+                          ~{rec.saving_pct}% saving
+                        </span>
+                        {open ? (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                        )}
+                      </button>
+                      {open && (
+                        <div className="border-t border-slate-200 bg-slate-50 px-6 py-4 text-sm text-slate-600">
+                          <p className="max-w-2xl">{rec.description}</p>
+                          <p className="mt-2 font-medium text-slate-900">Next step: {rec.action}</p>
+                          <p className="mt-1 text-xs text-slate-500">Estimated impact: {rec.impact}</p>
+                        </div>
+                      )}
                     </div>
-                    <ResponsiveContainer width="100%" height={230}>
-                      <AreaChart data={data!.timeSeries}>
-                        <defs>
-                          <linearGradient id="gCO2" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%"  stopColor="#10b981" stopOpacity={0.25}/>
-                            <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                        <XAxis dataKey="date" tick={{ fontSize: 11, fill:"#9ca3af" }} axisLine={false} tickLine={false} />
-                        <YAxis tick={{ fontSize: 11, fill:"#9ca3af" }} axisLine={false} tickLine={false} />
-                        <Tooltip content={<GreenTooltip />} />
-                        <Area type="monotone" dataKey="co2_grams" name="CO₂ (g)"
-                          stroke="#10b981" strokeWidth={2.5} fill="url(#gCO2)" dot={false}
-                          activeDot={{ r: 5, fill: "#10b981", strokeWidth: 0 }} />
-                      </AreaChart>
-                    </ResponsiveContainer>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* AWS Cloud Carbon Section */}
+          <section aria-labelledby="aws-overview-heading" className="space-y-6 border-t border-slate-200 pt-8">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 id="aws-overview-heading" className="text-lg font-semibold tracking-tight text-slate-900">
+                  AWS cloud carbon footprint
+                </h2>
+                <p className="mt-0.5 text-sm text-slate-600">
+                  Infrastructure emissions from Customer Carbon Footprint Tool exports
+                </p>
+              </div>
+              {hasAWSData && (
+                <div className="flex items-center gap-2">
+                  <div className="inline-flex rounded-md border border-slate-300 bg-white" role="group" aria-label="AWS months">
+                    {["3", "6", "12"].map((m, idx) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setAwsTimeRange(m)}
+                        aria-pressed={awsTimeRange === m}
+                        className={`px-3 py-1.5 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 ${
+                          idx > 0 ? "border-l border-slate-300" : ""
+                        } ${
+                          awsTimeRange === m
+                            ? "bg-slate-100 text-slate-900"
+                            : "bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                        }`}
+                      >
+                        {m} mo
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={fetchAWSData}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+                  >
+                    <RefreshCw className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {awsLoading ? (
+              <p className="text-sm text-slate-600">Loading AWS footprint data…</p>
+            ) : !hasAWSData ? (
+              <div className="rounded-lg border border-slate-200 bg-white p-6">
+                <p className="text-sm text-slate-600">
+                  Upload an AWS Customer Carbon Footprint CSV export to view monthly service and region emissions.
+                </p>
+                <div className="mt-4">
+                  <Link
+                    href="/aws-tracker"
+                    className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+                  >
+                    Upload AWS data
+                  </Link>
+                </div>
+              </div>
+            ) : (
+              <>
+                <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="rounded-md border border-slate-200 bg-white p-4">
+                    <dt className="text-xs text-slate-500">Total MBM emissions</dt>
+                    <dd className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+                      {fmtMT(awsData!.metrics.total_emissions)}
+                    </dd>
+                    <p className="mt-1 text-xs text-slate-500">Market-based method</p>
+                  </div>
+                  <div className="rounded-md border border-slate-200 bg-white p-4">
+                    <dt className="text-xs text-slate-500">Peak record</dt>
+                    <dd className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+                      {fmtMT(awsData!.metrics.peak_emissions)}
+                    </dd>
+                    <p className="mt-1 text-xs text-slate-500">Highest service entry</p>
+                  </div>
+                  <div className="rounded-md border border-slate-200 bg-white p-4">
+                    <dt className="text-xs text-slate-500">Monthly average</dt>
+                    <dd className="mt-1 text-2xl font-semibold tracking-tight text-green-700">
+                      {fmtMT(awsData!.metrics.avg_monthly_emissions)}
+                    </dd>
+                    <p className="mt-1 text-xs text-slate-500">Per active month</p>
+                  </div>
+                  <div className="rounded-md border border-slate-200 bg-white p-4">
+                    <dt className="text-xs text-slate-500">Months tracked</dt>
+                    <dd className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+                      {fmt(awsData!.metrics.total_months)}
+                    </dd>
+                    <p className="mt-1 text-xs text-slate-500">Reporting periods</p>
+                  </div>
+                </dl>
+
+                {/* Monthly Trend Chart + Table Toggle */}
+                <div className="rounded-lg border border-slate-200 bg-white p-6">
+                  <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-semibold tracking-tight text-slate-900">
+                        Monthly emissions trend
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Market-based (green) vs. location-based (slate) in mtCO₂e
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAwsTrendTable((v) => !v)}
+                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+                    >
+                      {showAwsTrendTable ? "Show chart" : "Show table"}
+                    </button>
                   </div>
 
-                  <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm flex flex-col">
-                    <h3 className="text-sm font-semibold text-gray-900 mb-1">Sustainability Radar</h3>
-                    <p className="text-xs text-gray-400 mb-4">Multi-dimension score</p>
-                    <ResponsiveContainer width="100%" height={230}>
-                      <RadarChart data={[
-                        { dim: "Caching",   score: Math.min(100, s.cache_efficiency * 2) },
-                        { dim: "Efficiency",score: s.efficiency_score },
-                        { dim: "CO₂/Token", score: Math.max(0, 100 - s.avg_co2_per_prompt * 100) },
-                        { dim: "Token Opt", score: Math.max(0, 100 - (s.avg_tokens_per_prompt / 40)) },
-                        { dim: "Water",     score: Math.max(0, 100 - s.total_water_liters * 3) },
-                      ]}>
-                        <PolarGrid stroke="#e5e7eb" />
-                        <PolarAngleAxis dataKey="dim" tick={{ fontSize: 11, fill:"#6b7280" }} />
-                        <PolarRadiusAxis angle={30} domain={[0,100]} tick={false} axisLine={false} />
-                        <Radar name="Score" dataKey="score" stroke="#10b981" fill="#10b981" fillOpacity={0.25} strokeWidth={2} />
-                      </RadarChart>
-                    </ResponsiveContainer>
-                  </div>
+                  {showAwsTrendTable ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                            <th className="px-4 py-2 text-left font-medium">Month</th>
+                            <th className="px-4 py-2 text-right font-medium">MBM (mtCO₂e)</th>
+                            <th className="px-4 py-2 text-right font-medium">LBM (mtCO₂e)</th>
+                            <th className="px-4 py-2 text-right font-medium">Records</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {awsData!.trends
+                            .slice()
+                            .reverse()
+                            .map((t) => (
+                              <tr key={t.metric_month}>
+                                <td className="px-4 py-2 text-slate-900">
+                                  {new Date(t.metric_month).toLocaleDateString("en-US", {
+                                    month: "short",
+                                    year: "numeric",
+                                  })}
+                                </td>
+                                <td className="px-4 py-2 text-right tabular-nums font-medium text-slate-900">
+                                  {fmtMT(t.total_mbm_emissions)}
+                                </td>
+                                <td className="px-4 py-2 text-right tabular-nums text-slate-600">
+                                  {fmtMT(t.total_lbm_emissions)}
+                                </td>
+                                <td className="px-4 py-2 text-right tabular-nums text-slate-600">
+                                  {fmt(t.total_records)}
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="h-60 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <LineChart data={awsData!.trends.slice().reverse()}>
+                          <CartesianGrid stroke="#e2e8f0" vertical={false} />
+                          <XAxis
+                            dataKey="metric_month"
+                            tick={{ fontSize: 11, fill: "#64748b" }}
+                            axisLine={{ stroke: "#e2e8f0" }}
+                            tickLine={false}
+                            tickFormatter={(val) =>
+                              new Date(val).toLocaleDateString("en-US", {
+                                month: "short",
+                                year: "2-digit",
+                              })
+                            }
+                          />
+                          <YAxis
+                            tick={{ fontSize: 11, fill: "#64748b" }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <Tooltip content={<ChartTooltip />} />
+                          <Line
+                            type="monotone"
+                            dataKey="total_mbm_emissions"
+                            name="MBM (mtCO₂e)"
+                            stroke="#16a34a"
+                            strokeWidth={2}
+                            dot={{ r: 3, fill: "#16a34a" }}
+                            isAnimationActive={false}
+                          />
+                          <Line
+                            type="monotone"
+                            dataKey="total_lbm_emissions"
+                            name="LBM (mtCO₂e)"
+                            stroke="#64748b"
+                            strokeWidth={2}
+                            dot={{ r: 3, fill: "#64748b" }}
+                            isAnimationActive={false}
+                          />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
                 </div>
 
-                {/* Model table + Impact */}
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="col-span-2 bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                    <div className="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
-                      <BarChart2 className="size-4 text-emerald-600" />
-                      <h3 className="text-sm font-semibold text-gray-900">Model Breakdown</h3>
+                {/* Top Services and Regions Tables */}
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                  <div className="rounded-lg border border-slate-200 bg-white">
+                    <div className="border-b border-slate-200 px-6 py-4">
+                      <h3 className="text-base font-semibold tracking-tight text-slate-900">
+                        Top services
+                      </h3>
+                      <p className="mt-0.5 text-xs text-slate-500">Market-based emissions by AWS service</p>
                     </div>
                     <div className="overflow-x-auto">
                       <table className="w-full text-sm">
                         <thead>
-                          <tr className="bg-gray-50 text-xs text-gray-500 uppercase tracking-wider">
-                            {["Model","Provider","Prompts","Avg CO₂/req","Total CO₂","Score"].map(h => (
-                              <th key={h} className="px-5 py-3 text-left font-semibold">{h}</th>
-                            ))}
+                          <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                            <th className="px-6 py-2.5 text-left font-medium">Service</th>
+                            <th className="px-6 py-2.5 text-right font-medium">Records</th>
+                            <th className="px-6 py-2.5 text-right font-medium">Total</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-50">
-                          {data!.modelBreakdown.slice(0, 8).map((m, i) => (
-                            <tr key={i} className="hover:bg-emerald-50/40 transition-colors">
-                              <td className="px-5 py-3 font-medium text-gray-900">{m.model}</td>
-                              <td className="px-5 py-3 text-gray-500 capitalize">{m.llm}</td>
-                              <td className="px-5 py-3 text-gray-700">{fmt(m.usage_count)}</td>
-                              <td className="px-5 py-3 text-emerald-700 font-semibold">{fmtCO2(m.avg_co2_per_prompt)}</td>
-                              <td className="px-5 py-3 text-gray-700">{fmtCO2(m.total_co2_grams)}</td>
-                              <td className="px-5 py-3">
-                                <div className="flex items-center gap-2">
-                                  <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                                    <div className={`h-full rounded-full ${
-                                      m.efficiency_score >= 80 ? "bg-emerald-500"
-                                      : m.efficiency_score >= 60 ? "bg-blue-500"
-                                      : "bg-amber-500"}`}
-                                      style={{ width: `${m.efficiency_score}%` }} />
-                                  </div>
-                                  <span className="text-xs text-gray-600 w-7">{m.efficiency_score}</span>
-                                </div>
+                        <tbody className="divide-y divide-slate-200">
+                          {awsData!.topServices.slice(0, 6).map((svc) => (
+                            <tr key={svc.product_code} className="hover:bg-slate-50">
+                              <td className="px-6 py-2.5 font-medium text-slate-900">
+                                {svc.product_code}
+                              </td>
+                              <td className="px-6 py-2.5 text-right tabular-nums text-slate-600">
+                                {fmt(svc.record_count)}
+                              </td>
+                              <td className="px-6 py-2.5 text-right tabular-nums font-medium text-slate-900">
+                                {fmtMT(svc.total_emissions)}
                               </td>
                             </tr>
                           ))}
@@ -579,383 +947,100 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm space-y-4">
-                    <h3 className="text-sm font-semibold text-gray-900">Real-World Impact</h3>
-                    {[
-                      { icon: Flame,    color:"orange", label:"Energy Used",    value:`${s.total_energy_kwh.toFixed(3)} kWh`,   sub:`≈ ${(s.total_energy_kwh*60).toFixed(0)} min of a 100W bulb` },
-                      { icon: Droplets, color:"blue",   label:"Water Consumed", value:`${s.total_water_liters.toFixed(1)} L`,    sub:"Data-centre cooling" },
-                      { icon: Cloud,    color:"emerald",label:"CO₂ Total",      value:`${s.total_co2_kg.toFixed(3)} kg`,         sub:`≈ ${(s.total_co2_kg/0.21).toFixed(1)} km car travel` },
-                      { icon: Zap,      color:"purple", label:"Tokens Total",   value:`${(s.total_tokens/1e6).toFixed(2)} M`,    sub:"Across all providers" },
-                    ].map(({ icon: Icon, color, label, value, sub }) => (
-                      <div key={label} className={`flex items-center gap-3 p-3 rounded-xl bg-${color}-50`}>
-                        <div className={`size-9 rounded-lg bg-${color}-100 flex items-center justify-center shrink-0`}>
-                          <Icon className={`size-4 text-${color}-600`} />
-                        </div>
-                        <div>
-                          <div className={`text-base font-bold text-${color}-700`}>{value}</div>
-                          <div className="text-xs text-gray-500">{label} · {sub}</div>
-                        </div>
-                      </div>
-                    ))}
+                  <div className="rounded-lg border border-slate-200 bg-white">
+                    <div className="border-b border-slate-200 px-6 py-4">
+                      <h3 className="text-base font-semibold tracking-tight text-slate-900">
+                        Top regions
+                      </h3>
+                      <p className="mt-0.5 text-xs text-slate-500">Market-based emissions by AWS region</p>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-slate-200 bg-slate-50 text-xs text-slate-500">
+                            <th className="px-6 py-2.5 text-left font-medium">Region</th>
+                            <th className="px-6 py-2.5 text-right font-medium">Records</th>
+                            <th className="px-6 py-2.5 text-right font-medium">Total</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {awsData!.topRegions.slice(0, 6).map((reg) => (
+                            <tr key={reg.location} className="hover:bg-slate-50">
+                              <td className="px-6 py-2.5 font-medium text-slate-900">
+                                {reg.location}
+                              </td>
+                              <td className="px-6 py-2.5 text-right tabular-nums text-slate-600">
+                                {fmt(reg.record_count)}
+                              </td>
+                              <td className="px-6 py-2.5 text-right tabular-nums font-medium text-slate-900">
+                                {fmtMT(reg.total_emissions)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
 
-                {/* Recommendations */}
-                <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                  <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="size-9 bg-purple-100 rounded-xl flex items-center justify-center">
-                        <Lightbulb className="size-4 text-purple-600" />
-                      </div>
+                {/* AWS Recommendations */}
+                {awsData!.recommendations.length > 0 && (
+                  <div className="rounded-lg border border-slate-200 bg-white">
+                    <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
                       <div>
-                        <h3 className="text-sm font-semibold text-gray-900">AI Recommendations</h3>
-                        <p className="text-xs text-gray-400">Personalised from your usage data</p>
+                        <h3 className="text-base font-semibold tracking-tight text-slate-900">
+                          AWS optimization recommendations
+                        </h3>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          Actions based on your uploaded AWS footprint
+                        </p>
                       </div>
+                      <span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                        {awsData!.recommendations.length}{" "}
+                        {awsData!.recommendations.length === 1 ? "item" : "items"}
+                      </span>
                     </div>
-                    <span className="text-xs font-semibold text-purple-600 bg-purple-50 px-3 py-1 rounded-full">
-                      {recs.length} suggestion{recs.length !== 1 ? "s" : ""}
-                    </span>
-                  </div>
-
-                  {recs.length === 0 ? (
-                    <div className="p-10 text-center text-gray-400 text-sm">
-                      <CheckCircle className="size-8 text-emerald-400 mx-auto mb-2" />
-                      Your usage looks great — no critical optimisations found.
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-gray-50">
-                      {recs.map(rec => (
-                        <div key={rec.id} className="group">
-                          <button
-                            onClick={() => setRecOpen(recOpen === rec.id ? null : rec.id)}
-                            className="w-full text-left px-6 py-4 flex items-center gap-4 hover:bg-gray-50/60 transition-all"
-                          >
-                            <div className={`size-2 rounded-full shrink-0 ${priorityDot(rec.priority)}`} />
-                            <span className={`text-xs font-bold px-2 py-0.5 rounded-md border uppercase shrink-0 ${priorityColor(rec.priority)}`}>
-                              {rec.priority}
+                    <div className="divide-y divide-slate-200">
+                      {awsData!.recommendations.slice(0, 5).map((rec) => (
+                        <div key={rec.id} className="p-6">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <PriorityBadge priority={rec.priority} />
+                            <span className="text-xs text-slate-500">
+                              {rec.category.replace(/_/g, " ")}
                             </span>
-                            <span className="text-xs font-medium text-gray-400 shrink-0 w-36 truncate">{rec.category}</span>
-                            <span className="text-sm font-semibold text-gray-800 flex-1 truncate">{rec.title}</span>
-                            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full shrink-0">
-                              save ~{rec.saving_pct}%
-                            </span>
-                            <span className="text-xs text-gray-400 shrink-0 hidden xl:block">{rec.impact}</span>
-                            <ChevronRight className={`size-4 text-gray-300 shrink-0 transition-transform ${recOpen === rec.id ? "rotate-90" : ""}`} />
-                          </button>
-
-                          {recOpen === rec.id && (
-                            <div className="px-6 pb-5 pt-1 bg-gray-50/50">
-                              <div className="flex gap-8">
-                                <div className="flex-1">
-                                  <div className="flex items-start gap-2 mb-3">
-                                    <Info className="size-4 text-gray-400 mt-0.5 shrink-0" />
-                                    <p className="text-sm text-gray-600">{rec.description}</p>
-                                  </div>
-                                  <div className="flex items-start gap-2">
-                                    <ArrowRight className="size-4 text-emerald-500 mt-0.5 shrink-0" />
-                                    <p className="text-sm font-medium text-gray-700">{rec.action}</p>
-                                  </div>
-                                </div>
-                                <div className="shrink-0 text-right">
-                                  <div className="text-xs text-gray-400 mb-1">Potential Saving</div>
-                                  <div className="text-2xl font-bold text-emerald-600">{rec.saving_pct}%</div>
-                                  <div className="text-xs text-gray-500">{rec.impact}</div>
-                                </div>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* ── AWS Cloud Carbon Analytics Section ── */}
-              {hasAWSData && (
-                <div className="space-y-7 mt-12 pt-12 border-t-2 border-gray-200">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="size-9 bg-blue-100 rounded-xl flex items-center justify-center">
-                        <Cloud className="size-5 text-blue-600" />
-                      </div>
-                      <div>
-                        <h2 className="text-lg font-bold text-gray-900">AWS Cloud Carbon Footprint</h2>
-                        <p className="text-xs text-gray-500">Infrastructure emissions from Customer Carbon Footprint Tool</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button onClick={fetchAWSData}
-                        className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all">
-                        <RefreshCw className="size-4" />
-                      </button>
-                      {["3","6","12"].map(m => (
-                        <button key={m} onClick={() => setAwsTimeRange(m)}
-                          className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                            awsTimeRange === m
-                              ? "bg-blue-600 text-white shadow-sm"
-                              : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
-                          }`}>
-                          {m}mo
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {awsLoading ? (
-                    <div className="bg-white rounded-2xl p-12 text-center border border-gray-100">
-                      <Loader2 className="size-8 text-blue-500 animate-spin mx-auto mb-3" />
-                      <p className="text-sm text-gray-500">Loading AWS data...</p>
-                    </div>
-                  ) : (
-                    <>
-                      {/* AWS KPIs */}
-                      <div className="grid grid-cols-4 gap-4">
-                        {[
-                          { icon: Cloud, color: "blue", label: "Total Emissions", value: fmtMT(awsData!.metrics.total_emissions), badge: "MBM" },
-                          { icon: TrendingUp, color: "purple", label: "Peak Month", value: fmtMT(awsData!.metrics.peak_emissions), badge: "Highest" },
-                          { icon: TrendingDown, color: "emerald", label: "Avg Monthly", value: fmtMT(awsData!.metrics.avg_monthly_emissions), badge: "Average" },
-                          { icon: BarChart2, color: "orange", label: "Data Points", value: fmt(awsData!.metrics.total_months), badge: `${awsData!.metrics.total_months} months` },
-                        ].map(({ icon: Icon, color, label, value, badge }) => (
-                          <div key={label} className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
-                            <div className="flex items-center justify-between mb-3">
-                              <div className={`size-9 bg-${color}-50 rounded-xl flex items-center justify-center`}>
-                                <Icon className={`size-4 text-${color}-600`} />
-                              </div>
-                              <span className={`text-xs font-medium px-2 py-0.5 rounded-full bg-${color}-50 text-${color}-700`}>
-                                {badge}
+                            {rec.related_service && (
+                              <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700">
+                                {rec.related_service}
                               </span>
-                            </div>
-                            <div className="text-2xl font-bold text-gray-900 tracking-tight">{value}</div>
-                            <div className="text-xs text-gray-500 mt-0.5">{label}</div>
+                            )}
+                            {rec.related_region && (
+                              <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700">
+                                {rec.related_region}
+                              </span>
+                            )}
                           </div>
-                        ))}
-                      </div>
-
-                      {/* AWS Charts */}
-                      <div className="grid grid-cols-3 gap-4">
-                        {/* Monthly trend */}
-                        <div className="col-span-2 bg-white rounded-2xl p-6 border border-gray-100 shadow-sm">
-                          <div className="mb-5">
-                            <h3 className="text-sm font-semibold text-gray-900">Monthly Emissions Trend</h3>
-                            <p className="text-xs text-gray-400">Market-based (MBM) emissions in MT CO₂e</p>
-                          </div>
-                          <ResponsiveContainer width="100%" height={240}>
-                            <ComposedChart data={awsData!.trends.slice().reverse()}>
-                              <defs>
-                                <linearGradient id="awsGrad" x1="0" y1="0" x2="0" y2="1">
-                                  <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.2}/>
-                                  <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
-                                </linearGradient>
-                              </defs>
-                              <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                              <XAxis 
-                                dataKey="metric_month" 
-                                tick={{ fontSize: 11, fill:"#9ca3af" }} 
-                                axisLine={false} 
-                                tickLine={false}
-                                tickFormatter={(val) => new Date(val).toLocaleDateString('en-US', { month: 'short', year: '2-digit' })}
-                              />
-                              <YAxis tick={{ fontSize: 11, fill:"#9ca3af" }} axisLine={false} tickLine={false} />
-                              <Tooltip content={<GreenTooltip />} />
-                              <Area type="monotone" dataKey="total_mbm_emissions" name="MBM Emissions (MT)" 
-                                stroke="#3b82f6" strokeWidth={2.5} fill="url(#awsGrad)" />
-                              <Line type="monotone" dataKey="total_lbm_emissions" name="LBM Emissions (MT)" 
-                                stroke="#8b5cf6" strokeWidth={2} dot={{ r: 4 }} />
-                            </ComposedChart>
-                          </ResponsiveContainer>
+                          <h4 className="mt-2 text-base font-semibold text-slate-900">{rec.title}</h4>
+                          <p className="mt-1 max-w-2xl text-sm text-slate-600">{rec.description}</p>
+                          {Array.isArray(rec.action_items) && rec.action_items.length > 0 && (
+                            <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-700">
+                              {rec.action_items.map((item, idx) => (
+                                <li key={idx}>{item}</li>
+                              ))}
+                            </ul>
+                          )}
+                          <p className="mt-3 text-xs font-medium text-green-700">
+                            Potential savings: {fmtMT(rec.potential_co2_reduction)}
+                          </p>
                         </div>
-
-                        {/* Top services pie */}
-                        <div className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm">
-                          <h3 className="text-sm font-semibold text-gray-900 mb-1">Top Services</h3>
-                          <p className="text-xs text-gray-400 mb-4">By emissions</p>
-                          <ResponsiveContainer width="100%" height={240}>
-                            <PieChart>
-                              <Pie 
-                                data={awsData!.topServices.slice(0, 6)} 
-                                cx="50%" 
-                                cy="50%"
-                                innerRadius={50} 
-                                outerRadius={90}
-                                dataKey="total_emissions"
-                                nameKey="product_code"
-                                paddingAngle={3}
-                                label={({ product_code, percent }: any) => percent > 0.08 ? `${(percent*100).toFixed(0)}%` : ""}
-                                labelLine={false}
-                              >
-                                {awsData!.topServices.slice(0, 6).map((_, i) => (
-                                  <Cell key={i} fill={PALETTE[i % PALETTE.length]} stroke="none" />
-                                ))}
-                              </Pie>
-                              <Tooltip formatter={(v: any) => fmtMT(v)} />
-                            </PieChart>
-                          </ResponsiveContainer>
-                        </div>
-                      </div>
-
-                      {/* Services & Regions */}
-                      <div className="grid grid-cols-2 gap-4">
-                        {/* Top Services */}
-                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                          <div className="px-6 py-4 bg-gray-50 border-b border-gray-100">
-                            <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
-                              <Box className="size-4 text-blue-600" />
-                              Top Services by Emissions
-                            </h3>
-                          </div>
-                          <div className="p-6 space-y-3">
-                            {awsData!.topServices.slice(0, 6).map((svc, idx) => (
-                              <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-blue-50 transition-colors">
-                                <div className="flex items-center gap-3">
-                                  <span className="size-6 bg-blue-100 text-blue-700 rounded text-xs font-bold flex items-center justify-center">
-                                    {idx + 1}
-                                  </span>
-                                  <div>
-                                    <div className="font-semibold text-gray-900 text-sm">{svc.product_code}</div>
-                                    <div className="text-xs text-gray-500">{svc.record_count} records</div>
-                                  </div>
-                                </div>
-                                <div className="text-right">
-                                  <div className="font-bold text-blue-600">{fmtMT(svc.total_emissions)}</div>
-                                  <div className="text-xs text-gray-500">avg {fmtMT(svc.avg_emissions)}</div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Top Regions */}
-                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                          <div className="px-6 py-4 bg-gray-50 border-b border-gray-100">
-                            <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
-                              <Globe className="size-4 text-emerald-600" />
-                              Top Regions by Emissions
-                            </h3>
-                          </div>
-                          <div className="p-6 space-y-3">
-                            {awsData!.topRegions.slice(0, 6).map((reg, idx) => (
-                              <div key={idx} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-emerald-50 transition-colors">
-                                <div className="flex items-center gap-3">
-                                  <span className="size-6 bg-emerald-100 text-emerald-700 rounded text-xs font-bold flex items-center justify-center">
-                                    {idx + 1}
-                                  </span>
-                                  <div>
-                                    <div className="font-semibold text-gray-900 text-sm">{reg.location}</div>
-                                    <div className="text-xs text-gray-500">{reg.record_count} records</div>
-                                  </div>
-                                </div>
-                                <div className="text-right">
-                                  <div className="font-bold text-emerald-600">{fmtMT(reg.total_emissions)}</div>
-                                  <div className="text-xs text-gray-500">avg {fmtMT(reg.avg_emissions)}</div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* AWS Recommendations */}
-                      {awsData!.recommendations.length > 0 && (
-                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                          <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between">
-                            <div className="flex items-center gap-3">
-                              <div className="size-9 bg-blue-100 rounded-xl flex items-center justify-center">
-                                <Lightbulb className="size-4 text-blue-600" />
-                              </div>
-                              <div>
-                                <h3 className="text-sm font-semibold text-gray-900">AWS Optimization Recommendations</h3>
-                                <p className="text-xs text-gray-400">Generated from your infrastructure data</p>
-                              </div>
-                            </div>
-                            <span className="text-xs font-semibold text-blue-600 bg-blue-50 px-3 py-1 rounded-full">
-                              {awsData!.recommendations.length} suggestion{awsData!.recommendations.length !== 1 ? "s" : ""}
-                            </span>
-                          </div>
-                          
-                          <div className="divide-y divide-gray-50">
-                            {awsData!.recommendations.slice(0, 5).map((rec) => (
-                              <div key={rec.id} className="p-6 hover:bg-blue-50/30 transition-colors">
-                                <div className="flex items-start gap-4">
-                                  <div className={`size-2 rounded-full shrink-0 mt-2 ${priorityDot(rec.priority)}`} />
-                                  <div className="flex-1">
-                                    <div className="flex items-center gap-3 mb-2">
-                                      <span className={`text-xs font-bold px-2 py-0.5 rounded-md border uppercase ${priorityColor(rec.priority)}`}>
-                                        {rec.priority}
-                                      </span>
-                                      <span className="text-xs font-medium text-gray-500">{rec.category.replace(/_/g, ' ')}</span>
-                                      {rec.related_service && (
-                                        <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded">
-                                          {rec.related_service}
-                                        </span>
-                                      )}
-                                      {rec.related_region && (
-                                        <span className="text-xs bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded">
-                                          {rec.related_region}
-                                        </span>
-                                      )}
-                                    </div>
-                                    
-                                    <h4 className="font-semibold text-gray-900 mb-2">{rec.title}</h4>
-                                    <p className="text-sm text-gray-600 mb-3">{rec.description}</p>
-                                    
-                                    <div className="bg-gray-50 rounded-lg p-3 mb-3">
-                                      <div className="flex items-center gap-2 mb-2">
-                                        <ArrowRight className="size-4 text-emerald-600" />
-                                        <span className="text-xs font-semibold text-gray-700 uppercase">Action Items:</span>
-                                      </div>
-                                      <ul className="space-y-1 ml-6">
-                                        {rec.action_items.map((item, idx) => (
-                                          <li key={idx} className="text-sm text-gray-700 list-disc">{item}</li>
-                                        ))}
-                                      </ul>
-                                    </div>
-                                    
-                                    <div className="flex items-center gap-4 text-xs">
-                                      <span className="text-emerald-600 font-semibold">
-                                        💰 Potential savings: {fmtMT(rec.potential_co2_reduction)}
-                                      </span>
-                                      <span className="text-gray-400">
-                                        Generated {new Date(rec.generated_at).toLocaleDateString()}
-                                      </span>
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-
-              {/* No AWS data message */}
-              {!hasAWSData && !awsLoading && (
-                <div className="mt-12 pt-12 border-t-2 border-gray-200">
-                  <div className="bg-blue-50 border-2 border-dashed border-blue-200 rounded-2xl p-12 text-center">
-                    <div className="inline-flex p-4 bg-blue-100 rounded-full mb-4">
-                      <Cloud className="size-8 text-blue-600" />
+                      ))}
                     </div>
-                    <h3 className="text-lg font-semibold text-gray-900 mb-2">No AWS Data Yet</h3>
-                    <p className="text-sm text-gray-600 mb-4">
-                      Upload your AWS Customer Carbon Footprint export to see infrastructure analytics
-                    </p>
-                    <a 
-                      href="/aws-tracker"
-                      className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 text-white font-semibold rounded-lg hover:bg-blue-700 transition-colors"
-                    >
-                      <Cloud className="size-4" />
-                      Upload AWS Data
-                    </a>
                   </div>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </main>
-    </div>
+                )}
+              </>
+            )}
+          </section>
+        </>
+      )}
+    </AppShell>
   );
 }

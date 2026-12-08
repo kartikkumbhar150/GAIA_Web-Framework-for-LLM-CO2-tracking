@@ -1,367 +1,318 @@
-"use client";
-
 import Link from "next/link";
 import {
-  Leaf, TrendingDown, BarChart3, Zap, Shield, ArrowRight,
-  Settings, Globe, Users, Target, Award, Code, Monitor,
-  Lightbulb, ChevronRight, CheckCircle2, Sparkles, Cpu,
-  Activity, Layers, Clock, GitBranch, Lock, Eye,
-  MessageSquare, Download, ExternalLink, Star, HeartHandshake,
-  BarChart, PlayCircle
+  Leaf, BarChart3, Activity, Globe, CheckCircle2, Download, PlayCircle,
 } from "lucide-react";
-import { motion, useScroll, useTransform } from "framer-motion";
-import { useState, useEffect, useRef } from "react";
 
-/* ─── Animation Variants ─────────────────────────────────── */
-const fadeUp: any = {
-  hidden: { opacity: 0, y: 30 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.6, ease: "easeOut" } },
-};
+const NAV = [
+  { label: "Platform", href: "#platform" },
+  { label: "Integrations", href: "#integrations" },
+  { label: "Extension", href: "#extension" },
+  { label: "Docs", href: "/docs" },
+];
 
-const fadeRight: any = {
-  hidden: { opacity: 0, x: -30 },
-  visible: { opacity: 1, x: 0, transition: { duration: 0.6, ease: "easeOut" } },
-};
+const FOOTER_LINKS = [
+  { title: "Product", links: [{ l: "Platform", h: "#platform" }, { l: "Integrations", h: "#integrations" }, { l: "Extension", h: "#extension" }, { l: "Dashboard", h: "/dashboard" }] },
+  { title: "Resources", links: [{ l: "Documentation", h: "/docs" }, { l: "API Reference", h: "/docs" }] },
+  { title: "Company", links: [{ l: "Contact", h: "/contact" }] },
+];
 
-const fadeLeft: any = {
-  hidden: { opacity: 0, x: 30 },
-  visible: { opacity: 1, x: 0, transition: { duration: 0.6, ease: "easeOut" } },
-};
+const CALLS = [
+  { initial: "O", name: "OpenAI GPT-4", region: "us-east-1", co2: "0.42 g CO₂", tokens: "842 tokens" },
+  { initial: "A", name: "Claude 3.5 Sonnet", region: "eu-west-3", co2: "0.18 g CO₂", tokens: "1,024 tokens" },
+];
 
-const stagger: any = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1, transition: { staggerChildren: 0.1 } },
-};
+const BARS = [40, 55, 35, 65, 45, 70, 50, 38, 60, 80, 55, 45, 60, 90, 75, 55, 40, 70, 85, 60];
 
 export function LandingPage() {
-  const [scrolled, setScrolled] = useState(false);
-
-  useEffect(() => {
-    const handler = () => setScrolled(window.scrollY > 20);
-    window.addEventListener("scroll", handler, { passive: true });
-    return () => window.removeEventListener("scroll", handler);
-  }, []);
-
   return (
-    <div className="min-h-screen bg-white text-slate-900 font-sans selection:bg-green-100 selection:text-green-900">
-      {/* ═══ HEADER ═══════════════════════════════════════ */}
-      <header className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-        scrolled ? "bg-white/90 backdrop-blur-md border-b border-slate-200 py-4 shadow-sm" : "bg-transparent py-6"
-      }`}>
-        <div className="max-w-7xl mx-auto px-6 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="p-1.5 bg-slate-900 rounded-lg">
-              <Leaf className="w-5 h-5 text-green-400" />
-            </div>
-            <span className="text-xl font-bold tracking-tight text-slate-900">GAIA</span>
+    <div className="min-h-screen bg-white text-slate-900 font-sans antialiased selection:bg-green-100 selection:text-green-900">
+      {/* Header */}
+      <header className="sticky top-0 z-50 bg-white border-b border-slate-200">
+        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-2">
+            <Leaf className="w-5 h-5 text-green-700" />
+            <span className="text-lg font-semibold tracking-tight">GAIA</span>
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-8">
-            {["Platform", "Solutions", "Customers", "Docs", "Pricing"].map((item) => (
-              <a key={item} href={`#${item.toLowerCase()}`}
-                className="text-sm font-semibold text-slate-600 hover:text-slate-900 transition-colors">
-                {item}
-              </a>
-            ))}
+          <nav className="hidden md:flex items-center gap-8" aria-label="Main">
+            {NAV.map(({ label, href }) =>
+              href.startsWith("#") ? (
+                <a key={label} href={href} className="text-sm text-slate-600 hover:text-slate-900">
+                  {label}
+                </a>
+              ) : (
+                <Link key={label} href={href} className="text-sm text-slate-600 hover:text-slate-900">
+                  {label}
+                </Link>
+              )
+            )}
           </nav>
 
-          <div className="flex items-center gap-4">
-            <Link href="/login" className="text-sm font-semibold text-slate-600 hover:text-slate-900 hidden sm:block">
+          <div className="flex items-center gap-3">
+            <Link href="/login" className="hidden sm:block text-sm text-slate-600 hover:text-slate-900 px-3 py-2">
               Log in
             </Link>
-            <Link href="/signup" className="px-5 py-2.5 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors">
-              Get Started Free
+            <Link
+              href="/signup"
+              className="text-sm font-medium text-white bg-slate-900 hover:bg-slate-700 rounded-md px-4 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+            >
+              Get started free
             </Link>
           </div>
         </div>
       </header>
 
-      {/* ═══ HERO SECTION ═════════════════════════════════ */}
-      <section className="relative pt-32 lg:pt-48 pb-20 px-6 overflow-hidden">
-        {/* Subtle background blob */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full max-w-4xl h-[400px] bg-green-50/50 rounded-full blur-[100px] -z-10" />
-        
-        <div className="max-w-7xl mx-auto text-center relative z-10">
-          <motion.div variants={stagger} initial="hidden" animate="visible" className="max-w-4xl mx-auto space-y-8">
-            <motion.h1 variants={fadeUp} className="text-5xl sm:text-6xl lg:text-7xl font-extrabold text-slate-900 tracking-tight leading-[1.1]">
-              Carbon Intelligence for the <span className="text-green-600">AI Era.</span>
-            </motion.h1>
-            
-            <motion.p variants={fadeUp} className="text-xl text-slate-600 leading-relaxed max-w-2xl mx-auto">
-              Track, analyze, and optimize the environmental impact of your LLM applications and ML pipelines in real time. Build sustainably without slowing down.
-            </motion.p>
-            
-            <motion.div variants={fadeUp} className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
-              <Link href="/signup" className="w-full sm:w-auto px-8 py-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-semibold text-lg transition-colors shadow-lg shadow-slate-900/20">
-                Start Tracking Free
+      <main>
+        {/* Hero */}
+        <section className="px-6 pt-20 lg:pt-28 pb-16">
+          <div className="max-w-6xl mx-auto">
+            <h1 className="max-w-3xl text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-tight leading-[1.1]">
+              Carbon tracking for LLM applications and ML pipelines
+            </h1>
+            <p className="mt-6 max-w-2xl text-lg text-slate-600 leading-relaxed">
+              Measure the emissions of every model call and training run, see where they come from, and
+              cut them without changing how you build.
+            </p>
+            <div className="mt-8 flex flex-col sm:flex-row gap-3">
+              <Link
+                href="/signup"
+                className="inline-flex items-center justify-center rounded-md bg-slate-900 hover:bg-slate-700 text-white font-medium px-6 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+              >
+                Start tracking free
               </Link>
-              <Link href="/dashboard" className="w-full sm:w-auto px-8 py-4 bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-900 rounded-xl font-semibold text-lg transition-colors flex items-center justify-center gap-2">
-                <PlayCircle className="w-5 h-5" /> View Interactive Demo
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center justify-center gap-2 rounded-md border border-slate-300 hover:bg-slate-50 text-slate-900 font-medium px-6 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+              >
+                <PlayCircle className="w-4 h-4" /> View demo
               </Link>
-            </motion.div>
-            <motion.div variants={fadeUp} className="text-sm text-slate-500 pt-2 flex items-center justify-center gap-4">
-              <span className="flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-slate-400" /> No credit card required</span>
-            </motion.div>
-          </motion.div>
+            </div>
+            <p className="mt-4 flex items-center gap-2 text-sm text-slate-500">
+              <CheckCircle2 className="w-4 h-4 text-slate-400" /> No credit card required
+            </p>
 
-          {/* DASHBOARD PREVIEW IMAGE/MOCKUP */}
-          <motion.div 
-            initial={{ opacity: 0, y: 100 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4, duration: 0.8, ease: "easeOut" }}
-            className="mt-20 relative max-w-6xl mx-auto"
-          >
-            <div className="rounded-2xl border border-slate-200/60 bg-white shadow-2xl overflow-hidden text-left">
-              <div className="flex items-center gap-2 px-4 py-3 border-b border-slate-100 bg-slate-50">
-                <div className="w-3 h-3 rounded-full bg-slate-200" />
-                <div className="w-3 h-3 rounded-full bg-slate-200" />
-                <div className="w-3 h-3 rounded-full bg-slate-200" />
+            {/* Dashboard preview */}
+            <div className="mt-16 rounded-lg border border-slate-200 overflow-hidden bg-white">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50">
+                <span className="text-sm font-medium text-slate-700">Dashboard</span>
+                <span className="text-xs text-slate-500">Sample data</span>
               </div>
-              <div className="p-8 bg-white grid grid-cols-1 md:grid-cols-4 gap-6">
-                 {/* Mockup Dashboard Content */}
-                 <div className="hidden md:block col-span-1 border-r border-slate-100 pr-6 space-y-6">
-                    <div>
-                      <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Metrics</div>
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2 text-sm font-medium text-slate-900 bg-slate-100 px-3 py-2 rounded-md"><BarChart3 className="w-4 h-4" /> Overview</div>
-                        <div className="flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-900 px-3 py-2"><Activity className="w-4 h-4" /> Live Usage</div>
-                        <div className="flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-900 px-3 py-2"><Globe className="w-4 h-4" /> Regions</div>
+              <div className="grid md:grid-cols-[200px_1fr]">
+                <div className="hidden md:block border-r border-slate-200 p-4">
+                  <ul className="space-y-1 text-sm">
+                    <li className="flex items-center gap-2 px-3 py-2 rounded-md bg-slate-100 font-medium text-slate-900">
+                      <BarChart3 className="w-4 h-4" /> Overview
+                    </li>
+                    <li className="flex items-center gap-2 px-3 py-2 text-slate-500">
+                      <Activity className="w-4 h-4" /> Live usage
+                    </li>
+                    <li className="flex items-center gap-2 px-3 py-2 text-slate-500">
+                      <Globe className="w-4 h-4" /> Regions
+                    </li>
+                  </ul>
+                </div>
+                <div className="p-6 space-y-6">
+                  <dl className="grid sm:grid-cols-3 gap-4">
+                    {[
+                      { t: "Total CO₂ saved", v: "1,248 kg", n: "14% more than last week" },
+                      { t: "Active projects", v: "24", n: "3 near limit" },
+                      { t: "Average efficiency", v: "92%", n: "Optimal range" },
+                    ].map(({ t, v, n }) => (
+                      <div key={t} className="rounded-md border border-slate-200 p-4">
+                        <dt className="text-sm text-slate-500">{t}</dt>
+                        <dd className="mt-1 text-2xl font-semibold">{v}</dd>
+                        <p className="mt-1 text-xs text-slate-500">{n}</p>
                       </div>
+                    ))}
+                  </dl>
+                  <div className="rounded-md border border-slate-200 p-4">
+                    <div className="flex items-end gap-1.5 h-40" aria-hidden="true">
+                      {BARS.map((h, i) => (
+                        <div key={i} className="flex-1 bg-green-600 rounded-sm" style={{ height: `${h}%` }} />
+                      ))}
                     </div>
-                 </div>
-                 <div className="col-span-1 md:col-span-3 space-y-6">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                       <div className="bg-slate-50 rounded-xl p-5 border border-slate-100">
-                          <div className="text-sm text-slate-500 mb-1">Total CO₂ Saved</div>
-                          <div className="text-3xl font-bold text-slate-900">1,248 kg</div>
-                          <div className="text-xs text-green-600 font-medium mt-2">↑ 14% vs last week</div>
-                       </div>
-                       <div className="bg-slate-50 rounded-xl p-5 border border-slate-100">
-                          <div className="text-sm text-slate-500 mb-1">Active Projects</div>
-                          <div className="text-3xl font-bold text-slate-900">24</div>
-                          <div className="text-xs text-slate-500 font-medium mt-2">3 near limit</div>
-                       </div>
-                       <div className="bg-slate-50 rounded-xl p-5 border border-slate-100">
-                          <div className="text-sm text-slate-500 mb-1">Avg. Efficiency</div>
-                          <div className="text-3xl font-bold text-slate-900">92%</div>
-                          <div className="text-xs text-green-600 font-medium mt-2">Optimal range</div>
-                       </div>
-                    </div>
-                    {/* Fake Chart */}
-                    <div className="bg-slate-50 rounded-xl p-6 border border-slate-100 h-64 flex flex-col justify-end">
-                       <div className="flex items-end gap-2 w-full h-48">
-                         {[40, 55, 35, 65, 45, 70, 50, 38, 60, 80, 55, 45, 60, 90, 75, 55, 40, 70, 85, 60].map((h, i) => (
-                           <div key={i} className="flex-1 bg-green-500/80 hover:bg-green-500 rounded-t-sm transition-all" style={{ height: `${h}%` }} />
-                         ))}
-                       </div>
-                    </div>
-                 </div>
+                  </div>
+                </div>
               </div>
             </div>
-          </motion.div>
-        </div>
-      </section>
-
-      {/* ═══ TRUSTED BY LOGOS ═════════════════════════════ */}
-      <section className="py-10 border-b border-slate-200 bg-white">
-        <div className="max-w-7xl mx-auto px-6 text-center">
-          <p className="text-sm font-semibold text-slate-400 uppercase tracking-widest mb-8">Trusted by innovative AI teams worldwide</p>
-          <div className="flex flex-wrap justify-center items-center gap-12 lg:gap-24 opacity-60 grayscale">
-            <span className="text-xl font-bold font-serif tracking-tight text-slate-800">Acme Corp</span>
-            <span className="text-xl font-bold tracking-tighter text-slate-800">GLOBAL</span>
-            <span className="text-xl font-extrabold italic text-slate-800">TechFlow</span>
-            <span className="text-xl font-medium tracking-widest text-slate-800">NEXUS</span>
-            <span className="text-xl font-semibold text-slate-800">Stark AI</span>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ═══ ALTERNATING FEATURE 1 ════════════════════════ */}
-      <section className="py-24 lg:py-32 px-6 overflow-hidden">
-        <div className="max-w-7xl mx-auto">
-          <div className="grid lg:grid-cols-2 gap-16 items-center">
-            <motion.div initial="hidden" whileInView="visible" viewport={{ once: true, margin: "-100px" }} variants={fadeRight} className="space-y-6">
-              <div className="inline-flex items-center gap-2 text-green-600 font-semibold text-sm uppercase tracking-wider">
-                <Monitor className="w-4 h-4" /> Live Tracking
-              </div>
-              <h2 className="text-4xl lg:text-5xl font-extrabold text-slate-900 leading-tight">
-                See your carbon impact as it happens.
+        {/* Compatibility */}
+        <section className="px-6 py-10 border-y border-slate-200 bg-slate-50">
+          <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-center gap-4 md:gap-10">
+            <p className="text-sm text-slate-500 shrink-0">Works with</p>
+            <ul className="flex flex-wrap gap-x-8 gap-y-2 text-slate-700 font-medium">
+              {["OpenAI", "Anthropic", "Gemini", "CodeCarbon", "EcoLogits"].map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* Platform */}
+        <section id="platform" className="scroll-mt-16 px-6 py-24">
+          <div className="max-w-6xl mx-auto grid lg:grid-cols-2 gap-12 lg:gap-20 items-center">
+            <div>
+              <h2 className="text-3xl lg:text-4xl font-semibold tracking-tight leading-tight">
+                See the carbon cost of each request
               </h2>
-              <p className="text-lg text-slate-600 leading-relaxed">
-                GAIA intercepts your LLM API calls and calculates real-time emissions based on the model, prompt length, and data center region. Get instant visibility without digging through logs.
+              <p className="mt-5 text-lg text-slate-600 leading-relaxed">
+                GAIA intercepts your LLM API calls and estimates emissions from the model, the prompt
+                length, and the data center region. No digging through logs.
               </p>
-              <ul className="space-y-4 pt-4">
-                {["Support for OpenAI, Anthropic, Gemini", "Real-time token and energy estimation", "Grid carbon intensity integration"].map((item, i) => (
-                  <li key={i} className="flex items-center gap-3 text-slate-700">
-                    <CheckCircle2 className="w-5 h-5 text-green-500 flex-shrink-0" />
-                    <span className="font-medium">{item}</span>
+              <ul className="mt-8 space-y-3">
+                {[
+                  "Support for OpenAI, Anthropic, and Gemini",
+                  "Real-time token and energy estimation",
+                  "Grid carbon intensity by region",
+                ].map((item) => (
+                  <li key={item} className="flex items-start gap-3 text-slate-700">
+                    <CheckCircle2 className="w-5 h-5 mt-0.5 text-green-700 shrink-0" />
+                    <span>{item}</span>
                   </li>
                 ))}
               </ul>
-            </motion.div>
-            
-            <motion.div initial="hidden" whileInView="visible" viewport={{ once: true, margin: "-100px" }} variants={fadeLeft} className="relative">
-              <div className="bg-slate-50 rounded-2xl border border-slate-200 p-8 shadow-xl">
-                 <div className="space-y-4">
-                    <div className="flex items-center justify-between p-4 bg-white rounded-xl shadow-sm border border-slate-100">
-                       <div className="flex items-center gap-3">
-                         <div className="w-10 h-10 bg-slate-900 rounded-lg flex items-center justify-center text-white font-bold">O</div>
-                         <div>
-                           <div className="font-semibold text-slate-900">OpenAI GPT-4</div>
-                           <div className="text-xs text-slate-500">us-east-1</div>
-                         </div>
-                       </div>
-                       <div className="text-right">
-                         <div className="font-bold text-green-600">0.42g CO₂</div>
-                         <div className="text-xs text-slate-500">842 tokens</div>
-                       </div>
-                    </div>
-                    <div className="flex items-center justify-between p-4 bg-white rounded-xl shadow-sm border border-slate-100">
-                       <div className="flex items-center gap-3">
-                         <div className="w-10 h-10 bg-orange-600 rounded-lg flex items-center justify-center text-white font-bold">A</div>
-                         <div>
-                           <div className="font-semibold text-slate-900">Claude 3.5 Sonnet</div>
-                           <div className="text-xs text-slate-500">eu-west-3</div>
-                         </div>
-                       </div>
-                       <div className="text-right">
-                         <div className="font-bold text-green-600">0.18g CO₂</div>
-                         <div className="text-xs text-slate-500">1,024 tokens</div>
-                       </div>
-                    </div>
-                 </div>
-              </div>
-            </motion.div>
-          </div>
-        </div>
-      </section>
+            </div>
 
-      {/* ═══ ALTERNATING FEATURE 2 ════════════════════════ */}
-      <section className="py-24 lg:py-32 px-6 bg-slate-50 border-y border-slate-200 overflow-hidden">
-        <div className="max-w-7xl mx-auto">
-          <div className="grid lg:grid-cols-2 gap-16 items-center">
-            {/* Visual on Left this time */}
-            <motion.div initial="hidden" whileInView="visible" viewport={{ once: true, margin: "-100px" }} variants={fadeRight} className="order-2 lg:order-1 relative">
-              <div className="bg-slate-900 rounded-2xl border border-slate-800 p-8 shadow-2xl overflow-hidden text-left">
-                 <div className="flex items-center gap-2 mb-6">
-                    <div className="w-3 h-3 rounded-full bg-red-500/80" />
-                    <div className="w-3 h-3 rounded-full bg-amber-500/80" />
-                    <div className="w-3 h-3 rounded-full bg-green-500/80" />
-                    <span className="ml-2 text-xs text-slate-400 font-mono">train.py</span>
-                 </div>
-                 <pre className="text-sm font-mono text-slate-300 leading-relaxed overflow-x-auto">
-<code><span className="text-purple-400">from</span> codecarbon <span className="text-purple-400">import</span> EmissionsTracker
-<span className="text-purple-400">from</span> gaia_sdk <span className="text-purple-400">import</span> GaiaReporter
+            <div className="rounded-lg border border-slate-200 divide-y divide-slate-200">
+              {CALLS.map(({ initial, name, region, co2, tokens }) => (
+                <div key={name} className="flex items-center justify-between gap-4 p-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-md bg-slate-100 text-slate-700 font-semibold flex items-center justify-center">
+                      {initial}
+                    </div>
+                    <div>
+                      <div className="font-medium">{name}</div>
+                      <div className="text-xs text-slate-500">{region}</div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-medium text-green-700">{co2}</div>
+                    <div className="text-xs text-slate-500">{tokens}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Integrations */}
+        <section id="integrations" className="scroll-mt-16 px-6 py-24 border-t border-slate-200 bg-slate-50">
+          <div className="max-w-6xl mx-auto grid lg:grid-cols-2 gap-12 lg:gap-20 items-center">
+            <div className="order-2 lg:order-1 rounded-lg border border-slate-800 bg-slate-900 overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-800 text-xs text-slate-400 font-mono">train.py</div>
+              <pre className="p-5 text-sm font-mono text-slate-200 leading-relaxed overflow-x-auto">
+                <code>{`from codecarbon import EmissionsTracker
+from gaia_sdk import GaiaReporter
 
 tracker = EmissionsTracker(
-    project_name=<span className="text-green-400">"my-bert-finetune"</span>
+    project_name="my-bert-finetune"
 )
 tracker.start()
 
-<span className="text-slate-500"># Train your model</span>
+# Train your model
 model.train(epochs=10)
 emissions = tracker.stop()
 
-<span className="text-slate-500"># Auto-sync to dashboard</span>
-GaiaReporter.send(emissions)</code>
-                 </pre>
-              </div>
-            </motion.div>
+# Auto-sync to dashboard
+GaiaReporter.send(emissions)`}</code>
+              </pre>
+            </div>
 
-            <motion.div initial="hidden" whileInView="visible" viewport={{ once: true, margin: "-100px" }} variants={fadeLeft} className="order-1 lg:order-2 space-y-6">
-              <div className="inline-flex items-center gap-2 text-blue-600 font-semibold text-sm uppercase tracking-wider">
-                <Code className="w-4 h-4" /> Drop-in Integration
-              </div>
-              <h2 className="text-4xl lg:text-5xl font-extrabold text-slate-900 leading-tight">
-                Works with your existing ML stack.
+            <div className="order-1 lg:order-2">
+              <h2 className="text-3xl lg:text-4xl font-semibold tracking-tight leading-tight">
+                Works with your existing ML stack
               </h2>
-              <p className="text-lg text-slate-600 leading-relaxed">
-                Whether you&apos;re finetuning a massive LLM using PyTorch or running simple API inference, GAIA connects seamlessly via Python SDKs like CodeCarbon and EcoLogits.
+              <p className="mt-5 text-lg text-slate-600 leading-relaxed">
+                Whether you&apos;re fine-tuning an LLM with PyTorch or running API inference, GAIA connects
+                through Python SDKs like CodeCarbon and EcoLogits.
               </p>
-              <div className="pt-4">
-                 <Link href="/docs" className="inline-flex items-center gap-2 text-slate-900 font-semibold hover:text-blue-600 transition-colors">
-                    Read the integration guide <ArrowRight className="w-4 h-4" />
-                 </Link>
-              </div>
-            </motion.div>
+              <Link
+                href="/docs"
+                className="mt-6 inline-block font-medium text-slate-900 underline underline-offset-4 decoration-slate-300 hover:decoration-slate-900"
+              >
+                Read the integration guide
+              </Link>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ═══ BROWSER EXTENSION ═══════════════════════════ */}
-      <section className="py-24 lg:py-32 px-6">
-        <div className="max-w-7xl mx-auto text-center max-w-4xl">
-           <motion.div initial="hidden" whileInView="visible" viewport={{ once: true, margin: "-100px" }} variants={fadeUp} className="space-y-6">
-              <div className="w-16 h-16 bg-slate-900 rounded-2xl flex items-center justify-center mx-auto mb-8 shadow-xl">
-                 <Monitor className="w-8 h-8 text-green-400" />
-              </div>
-              <h2 className="text-4xl lg:text-5xl font-extrabold text-slate-900 leading-tight">
-                 Track emissions directly in your browser.
+        {/* Extension */}
+        <section id="extension" className="scroll-mt-16 px-6 py-24">
+          <div className="max-w-6xl mx-auto grid lg:grid-cols-2 gap-8 items-center">
+            <div>
+              <h2 className="text-3xl lg:text-4xl font-semibold tracking-tight leading-tight">
+                Track emissions in your browser
               </h2>
-              <p className="text-xl text-slate-600 leading-relaxed">
-                 Using ChatGPT, Gemini, or Claude? Install our Chrome Extension to automatically track your carbon footprint across web-based AI interfaces without writing a single line of code.
+              <p className="mt-5 text-lg text-slate-600 leading-relaxed max-w-xl">
+                Using ChatGPT, Gemini, or Claude? Install the Chrome extension to track your footprint
+                across web-based AI tools without writing code.
               </p>
-              <div className="pt-8">
-                 <button className="px-8 py-4 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-xl font-semibold text-lg transition-colors inline-flex items-center gap-3">
-                   <Download className="w-5 h-5" /> Add to Chrome — It&apos;s Free
-                 </button>
-              </div>
-           </motion.div>
-        </div>
-      </section>
+            </div>
+            <div className="lg:justify-self-end">
+              <button
+                type="button"
+                className="inline-flex items-center gap-2 rounded-md border border-slate-300 hover:bg-slate-50 text-slate-900 font-medium px-6 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2"
+              >
+                <Download className="w-4 h-4" /> Add to Chrome, it&apos;s free
+              </button>
+            </div>
+          </div>
+        </section>
 
-      {/* ═══ CTA SECTION ═════════════════════════════════ */}
-      <section className="py-24 lg:py-32 px-6 bg-slate-900 relative overflow-hidden">
-        {/* Decorative background for CTA */}
-        <div className="absolute top-0 right-0 -translate-y-1/2 translate-x-1/3 w-[800px] h-[800px] bg-green-500/20 rounded-full blur-[120px] pointer-events-none" />
-        
-        <div className="max-w-4xl mx-auto text-center relative z-10">
-          <motion.div initial="hidden" whileInView="visible" viewport={{ once: true }} variants={stagger} className="space-y-8">
-            <motion.h2 variants={fadeUp} className="text-4xl lg:text-5xl font-extrabold text-white leading-tight">
-              Ready to make your AI <br/> sustainable?
-            </motion.h2>
-            <motion.p variants={fadeUp} className="text-xl text-slate-400 max-w-2xl mx-auto">
-              Join thousands of engineering teams building a greener future. Set up in minutes. Free forever for individuals.
-            </motion.p>
-            <motion.div variants={fadeUp} className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-4">
-              <Link href="/signup" className="px-8 py-4 bg-green-500 hover:bg-green-400 text-slate-900 rounded-xl font-bold text-lg transition-colors">
-                Get Started for Free
+        {/* CTA */}
+        <section className="px-6 pb-24">
+          <div className="max-w-6xl mx-auto rounded-lg bg-slate-900 px-8 py-14 lg:px-14 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-8">
+            <div className="max-w-xl">
+              <h2 className="text-3xl font-semibold tracking-tight text-white leading-tight">
+                Start measuring your AI&apos;s footprint
+              </h2>
+              <p className="mt-3 text-slate-300">Set up in minutes. Free for individuals.</p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <Link
+                href="/signup"
+                className="inline-flex items-center justify-center rounded-md bg-white hover:bg-slate-200 text-slate-900 font-medium px-6 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+              >
+                Get started free
               </Link>
-              <Link href="/contact" className="px-8 py-4 bg-transparent border border-slate-700 hover:bg-slate-800 text-white rounded-xl font-semibold text-lg transition-colors">
-                Talk to Sales
+              <Link
+                href="/contact"
+                className="inline-flex items-center justify-center rounded-md border border-slate-600 hover:bg-slate-800 text-white font-medium px-6 py-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+              >
+                Contact us
               </Link>
-            </motion.div>
-          </motion.div>
-        </div>
-      </section>
+            </div>
+          </div>
+        </section>
+      </main>
 
-      {/* ═══ FOOTER ══════════════════════════════════════ */}
-      <footer className="bg-white pt-20 pb-10 border-t border-slate-200">
-        <div className="max-w-7xl mx-auto px-6">
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-8 mb-16">
+      {/* Footer */}
+      <footer className="border-t border-slate-200">
+        <div className="max-w-6xl mx-auto px-6 pt-14 pb-8">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-8 mb-12">
             <div className="col-span-2">
-              <div className="flex items-center gap-2 mb-6">
-                <div className="p-1.5 bg-slate-900 rounded-lg">
-                  <Leaf className="w-5 h-5 text-green-400" />
-                </div>
-                <span className="text-xl font-bold text-slate-900 tracking-tight">GAIA</span>
+              <div className="flex items-center gap-2 mb-4">
+                <Leaf className="w-5 h-5 text-green-700" />
+                <span className="text-lg font-semibold tracking-tight">GAIA</span>
               </div>
-              <p className="text-slate-500 leading-relaxed max-w-sm">
-                Product intelligence for the sustainable AI era. Track, analyze, and offset your LLM carbon footprint.
+              <p className="text-sm text-slate-500 leading-relaxed max-w-sm">
+                Track, analyze, and reduce the carbon footprint of your LLM applications.
               </p>
             </div>
 
-            {[
-              { title: "Product", links: ["Analytics", "Dashboards", "Integrations", "Pricing"] },
-              { title: "Resources", links: ["Documentation", "API Reference", "Blog", "Community"] },
-              { title: "Company", links: ["About Us", "Careers", "Legal", "Contact"] },
-            ].map(({ title, links }) => (
+            {FOOTER_LINKS.map(({ title, links }) => (
               <div key={title}>
-                <h4 className="font-bold text-slate-900 mb-4">{title}</h4>
-                <ul className="space-y-3">
-                  {links.map((link) => (
-                    <li key={link}>
-                      <a href="#" className="text-slate-500 hover:text-slate-900 transition-colors">{link}</a>
+                <h3 className="text-sm font-semibold mb-4">{title}</h3>
+                <ul className="space-y-3 text-sm">
+                  {links.map(({ l, h }) => (
+                    <li key={l}>
+                      {h.startsWith("#") ? (
+                        <a href={h} className="text-slate-500 hover:text-slate-900">{l}</a>
+                      ) : (
+                        <Link href={h} className="text-slate-500 hover:text-slate-900">{l}</Link>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -369,13 +320,8 @@ GaiaReporter.send(emissions)</code>
             ))}
           </div>
 
-          <div className="border-t border-slate-200 pt-8 flex flex-col md:flex-row items-center justify-between text-sm text-slate-500">
+          <div className="border-t border-slate-200 pt-6 text-sm text-slate-500">
             <p>© {new Date().getFullYear()} GAIA. All rights reserved.</p>
-            <div className="flex items-center gap-6 mt-4 md:mt-0">
-              <a href="#" className="hover:text-slate-900 transition-colors">Privacy Policy</a>
-              <a href="#" className="hover:text-slate-900 transition-colors">Terms of Service</a>
-              <a href="#" className="hover:text-slate-900 transition-colors">Security</a>
-            </div>
           </div>
         </div>
       </footer>
